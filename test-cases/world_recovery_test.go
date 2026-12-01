@@ -57,6 +57,93 @@ func recoveryDatabase(t *testing.T) (*sql.DB, string, string) {
 	return db, dsn, worldID
 }
 
+func TestWorldRecoversObjectiveAndRematchWithMySQL(t *testing.T) {
+	_, dsn, worldID := recoveryDatabase(t)
+	start := func() (func(string, *pb.WorldRequest) *pb.WorldReply, func()) {
+		t.Helper()
+		address, stop := startCPPGameServer(t, "127.0.0.1:0", "SLG_GAME_MYSQL_DSN="+dsn, "SLG_WORLD_ID="+worldID,
+			"SLG_WORLD_HOLD_SECONDS=8", "SLG_WORLD_CHECKPOINT_SECONDS=300")
+		return directWorld(t, address), stop
+	}
+	const west, east = "west", "east"
+	world, stop := start()
+	read := func(account string) *pb.WorldSnapshot { return world(account, nil).GetSnapshot() }
+	send := func(account string, request *pb.WorldRequest) *pb.WorldSnapshot {
+		t.Helper()
+		reply := world(account, request)
+		if reply.GetResult() != pb.WorldResult_WORLD_RESULT_OK || reply.GetSnapshot() == nil {
+			t.Fatalf("failed to update %s: %v", account, reply)
+		}
+		return reply.GetSnapshot()
+	}
+	wait := func(expect func(*pb.WorldSnapshot) bool) *pb.WorldSnapshot {
+		t.Helper()
+		deadline := time.Now().Add(12 * time.Second)
+		for {
+			snapshot := read(west)
+			if expect(snapshot) {
+				return snapshot
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("objective did not reach expected state: %v", snapshot)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	march := func(account, command string, q int32, troops uint32) {
+		t.Helper()
+		state := read(account)
+		send(account, &pb.WorldRequest{KnownInstance: state.GetInstance(), Order: &pb.MarchOrder{
+			CommandId: command, TargetTileId: tileAt(state, q, 0).GetId(), Troops: troops, ContinuousBattle: true,
+		}})
+	}
+	if first := read(west); first.GetMatch().GetBothPlayersPresent() || first.GetMatch().GetHolder() != 0 {
+		t.Fatalf("started objective without an opponent: %v", first.GetMatch())
+	}
+	march(west, "west-flank", -1, 20)
+	march(east, "east-flank", 1, 20)
+	wait(func(s *pb.WorldSnapshot) bool {
+		return tileAt(s, -1, 0).GetOwner() == 1 && tileAt(s, 1, 0).GetOwner() == 2
+	})
+	march(west, "take-ford", 0, 60)
+	held := wait(func(s *pb.WorldSnapshot) bool { return s.GetMatch().GetHolder() == 1 })
+	march(east, "contest-ford", 0, 40)
+	contested := wait(func(s *pb.WorldSnapshot) bool { return len(s.GetBattles()) == 1 })
+	if contested.GetMatch().GetHolder() != 0 || contested.GetMatch().GetHoldEndsAtMs() != 0 || contested.GetMatch().GetWinner() != 0 {
+		t.Fatalf("battle did not interrupt the countdown: %v", contested.GetMatch())
+	}
+	// 守方撤出后，新的占领者需要完整守住目标。随后重启并验证仍在倒计时。
+	send(west, &pb.WorldRequest{KnownInstance: contested.GetInstance(), Order: &pb.MarchOrder{
+		CommandId: "leave-ford", TargetTileId: contested.GetMatch().GetObjectiveTileId(), RetreatBattleId: contested.GetBattles()[0].GetBattleId(),
+	}})
+	turned := wait(func(s *pb.WorldSnapshot) bool { return s.GetMatch().GetHolder() == 2 })
+	if turned.GetMatch().GetHoldEndsAtMs() <= held.GetMatch().GetHoldEndsAtMs() {
+		t.Fatalf("new holder inherited the old countdown: %v", turned.GetMatch())
+	}
+	stop()
+	world, stop = start()
+	if resumed := read(west); resumed.GetInstance() != turned.GetInstance() || resumed.GetMatch().GetHolder() != 2 ||
+		resumed.GetMatch().GetHoldEndsAtMs() <= time.Now().UnixMilli() || resumed.GetMatch().GetWinner() != 0 {
+		t.Fatalf("restart lost the objective countdown: %v", resumed)
+	}
+	finished := wait(func(s *pb.WorldSnapshot) bool { return s.GetMatch().GetWinner() == 2 })
+	vote := &pb.WorldRequest{KnownInstance: finished.GetInstance(), Rematch: true}
+	send(west, vote)
+	stop()
+	world, stop = start()
+	before := read(east)
+	if votes := before.GetMatch().GetReadyPlayers(); before.GetMatch().GetWinner() != 2 || len(votes) != 1 || votes[0] != 1 {
+		t.Fatalf("restart lost the result or first rematch vote: %v", before.GetMatch())
+	}
+	next := send(east, vote)
+	stop()
+	world, _ = start()
+	if restored := read(west); restored.GetInstance() != next.GetInstance() || restored.GetMatch().GetNumber() != 2 ||
+		restored.GetMatch().GetWinner() != 0 || tileAt(restored, 0, 0).GetOwner() != 0 || restored.GetLastBattle() != nil {
+		t.Fatalf("recovery mixed two matches: %v", restored)
+	}
+}
+
 func TestWorldRecoversCombatAndDeduplicatesCommandsWithMySQL(t *testing.T) {
 	db, dsn, worldID := recoveryDatabase(t)
 	separator := "?"
@@ -904,6 +991,7 @@ func TestWorldConfirmsPriorOrderAfterAnotherSeatExpiresWithMySQL(t *testing.T) {
 	reply := world("west", dispatch)
 	view := reply.GetSnapshot()
 	if reply.GetResult() != pb.WorldResult_WORLD_RESULT_OK || view.GetYourPlayer() != 1 ||
+		view.GetMatch().GetId() != west.GetMatch().GetId() || view.GetYourSeat() != west.GetYourSeat() ||
 		view.GetInstance() == west.GetInstance() || tileAt(view, -1, 0).GetOwner() != 1 || len(view.GetMarches()) != 0 {
 		t.Fatalf("old instance should return the recovered receipt and current map without dispatching again: %v", reply)
 	}

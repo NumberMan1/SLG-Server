@@ -12,7 +12,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const ticketLifetime = 30 * time.Second
+const (
+	ticketLifetime = 30 * time.Second
+	resumeLifetime = 8 * time.Hour
+)
 
 // DefaultPrefix 是登录服和网关共用的默认 Redis 键前缀。
 const DefaultPrefix = "slg:login"
@@ -55,6 +58,32 @@ func (s *RedisTickets) Consume(ctx context.Context, ticket string) (string, erro
 	return account, err
 }
 
+// IssueResume 签发固定期限的重连凭据，凭据可跨网关实例使用。
+func (s *RedisTickets) IssueResume(ctx context.Context, account string) (string, error) {
+	token := rand.Text()
+	ok, err := s.client.SetNX(ctx, s.resumeKey(token), account, resumeLifetime).Result()
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New("resume token issuance conflict")
+	}
+	return token, nil
+}
+
+// Resume 查找重连账号。未找到时返回空账号，连接中断造成的认证回执丢失可用原凭据重试。
+func (s *RedisTickets) Resume(ctx context.Context, token string) (string, error) {
+	account, err := s.client.Get(ctx, s.resumeKey(token)).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return account, err
+}
+
+func (s *RedisTickets) resumeKey(token string) string {
+	return s.prefix + "resume:" + tokenDigest(token)
+}
+
 // Ready 用独立的短期探针检查签发和消费依赖的 Redis 操作。
 func (s *RedisTickets) Ready(ctx context.Context) error {
 	// 探针键位于票据摘要之外，即使请求中断，Redis 也会按 TTL 回收它。
@@ -78,7 +107,11 @@ func (s *RedisTickets) Ready(ctx context.Context) error {
 }
 
 func (s *RedisTickets) key(ticket string) string {
-	// 用票据摘要生成键，Redis 中的键名不直接暴露可用于登录的票据。
-	sum := sha256.Sum256([]byte(ticket))
-	return s.prefix + hex.EncodeToString(sum[:])
+	return s.prefix + tokenDigest(ticket)
+}
+
+func tokenDigest(token string) string {
+	// 键名保存摘要，避免直接暴露能用于认证的凭据。
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

@@ -40,12 +40,14 @@ public:
     enum class Result {
         ok = 0, full = 1, invalid_target = 2, already_marching = 3,
         reserved = 4, invalid_order = 5, world_changed = 6, insufficient_troops = 8,
-        reinforcement_closed = 9, battle_capacity = 10, battle_closed = 11
+        reinforcement_closed = 9, battle_capacity = 10, battle_closed = 11, match_finished = 12
     };
 
-    explicit World(std::chrono::seconds seatIdleTimeout, int radius = 2);
+    World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold);
 
-    // 查询会为首次出现的账号分配出生地，行军请求只允许已进入地图的账号。
+    // 行军和再战确认均需要等待写入提交后再回执。
+    static bool isMutation(const nlohmann::json& request);
+    // 查询会为首次出现的账号分配出生地，写入请求只允许已进入地图的账号。
     Result update(const std::string& account, const nlohmann::json& request);
     // 周期推进无人查询的地图，和请求处理共用同一套到期规则。
     void tick();
@@ -152,6 +154,10 @@ private:
     void setTileState(Tile& tile, int owner, std::uint32_t garrison, battle::TroopType type = battle::TroopType::militia);
     static SavedOrder savedOrder(std::uint64_t seat, const std::string& id, const PlacedOrder& order);
     void expireSeats(Clock::time_point now);
+    void updateObjective(Clock::time_point now);
+    Result confirmRematch(int index, Clock::time_point now);
+    void startNextMatch(Clock::time_point now);
+    nlohmann::json matchSnapshot(Clock::time_point now, std::int64_t unixMs) const;
     void advance(Clock::time_point now);
     void step(Clock::time_point now);
     void settleDueBattles(Clock::time_point now);
@@ -166,10 +172,19 @@ private:
     nlohmann::json persistedBattle(const Engagement& battle) const;
 
     std::string instance_;
+    std::string matchId_;
     std::uint64_t syncRevisionOffset_;
     Clock::time_point logicalEpoch_ = Clock::now();
     std::chrono::seconds seatIdleTimeout_;
     int radius_;
+    std::chrono::seconds objectiveHold_;
+    int objectiveTile_ = 0;
+    std::uint64_t matchNumber_ = 1;
+    int objectiveHolder_ = 0;
+    std::chrono::seconds holdDuration_{};
+    Clock::time_point holdEnds_{};
+    int winner_ = 0;
+    std::array<bool, 2> rematchReady_{};
     std::uint64_t revision_ = 1;
     std::uint64_t tileRevision_ = 1;
     std::uint64_t nextRevision_ = 2;

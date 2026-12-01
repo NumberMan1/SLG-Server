@@ -85,6 +85,7 @@ const (
 	WorldResult_WORLD_RESULT_REINFORCEMENT_CLOSED WorldResult = 9
 	WorldResult_WORLD_RESULT_BATTLE_CAPACITY      WorldResult = 10
 	WorldResult_WORLD_RESULT_BATTLE_CLOSED        WorldResult = 11
+	WorldResult_WORLD_RESULT_MATCH_FINISHED       WorldResult = 12
 )
 
 // Enum value maps for WorldResult.
@@ -102,6 +103,7 @@ var (
 		9:  "WORLD_RESULT_REINFORCEMENT_CLOSED",
 		10: "WORLD_RESULT_BATTLE_CAPACITY",
 		11: "WORLD_RESULT_BATTLE_CLOSED",
+		12: "WORLD_RESULT_MATCH_FINISHED",
 	}
 	WorldResult_value = map[string]int32{
 		"WORLD_RESULT_OK":                   0,
@@ -116,6 +118,7 @@ var (
 		"WORLD_RESULT_REINFORCEMENT_CLOSED": 9,
 		"WORLD_RESULT_BATTLE_CAPACITY":      10,
 		"WORLD_RESULT_BATTLE_CLOSED":        11,
+		"WORLD_RESULT_MATCH_FINISHED":       12,
 	}
 )
 
@@ -368,8 +371,10 @@ type WorldRequest struct {
 	KnownReportId *uint64 `protobuf:"varint,5,opt,name=known_report_id,json=knownReportId,proto3,oneof" json:"known_report_id,omitempty"`
 	// 支持分开同步地块的客户端始终携带，首次进入或清除地块缓存时为 0。
 	KnownTileRevision *uint64 `protobuf:"varint,6,opt,name=known_tile_revision,json=knownTileRevision,proto3,oneof" json:"known_tile_revision,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// 结算后确认再战。只作用于 known_instance 指定的旧对局，可重复提交。
+	Rematch       bool `protobuf:"varint,7,opt,name=rematch,proto3" json:"rematch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorldRequest) Reset() {
@@ -442,6 +447,13 @@ func (x *WorldRequest) GetKnownTileRevision() uint64 {
 		return *x.KnownTileRevision
 	}
 	return 0
+}
+
+func (x *WorldRequest) GetRematch() bool {
+	if x != nil {
+		return x.Rematch
+	}
+	return false
 }
 
 // 网关从已认证会话填入账号，再把请求转发给游戏服。
@@ -1073,6 +1085,115 @@ func (x *WorldBattleReport) GetExchanges() uint32 {
 	return 0
 }
 
+type WorldMatch struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Number             uint64                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	ObjectiveTileId    uint32                 `protobuf:"varint,2,opt,name=objective_tile_id,json=objectiveTileId,proto3" json:"objective_tile_id,omitempty"`
+	HoldSeconds        uint32                 `protobuf:"varint,3,opt,name=hold_seconds,json=holdSeconds,proto3" json:"hold_seconds,omitempty"`
+	Holder             uint32                 `protobuf:"varint,4,opt,name=holder,proto3" json:"holder,omitempty"`
+	HoldEndsAtMs       int64                  `protobuf:"varint,5,opt,name=hold_ends_at_ms,json=holdEndsAtMs,proto3" json:"hold_ends_at_ms,omitempty"`
+	Winner             uint32                 `protobuf:"varint,6,opt,name=winner,proto3" json:"winner,omitempty"`
+	ReadyPlayers       []uint32               `protobuf:"varint,7,rep,packed,name=ready_players,json=readyPlayers,proto3" json:"ready_players,omitempty"`
+	BothPlayersPresent bool                   `protobuf:"varint,8,opt,name=both_players_present,json=bothPlayersPresent,proto3" json:"both_players_present,omitempty"`
+	// 同一局内回收席位会更新世界实例，局标识仍保持稳定。
+	Id            string `protobuf:"bytes,9,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorldMatch) Reset() {
+	*x = WorldMatch{}
+	mi := &file_proto_world_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorldMatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorldMatch) ProtoMessage() {}
+
+func (x *WorldMatch) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_world_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorldMatch.ProtoReflect.Descriptor instead.
+func (*WorldMatch) Descriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *WorldMatch) GetNumber() uint64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetObjectiveTileId() uint32 {
+	if x != nil {
+		return x.ObjectiveTileId
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetHoldSeconds() uint32 {
+	if x != nil {
+		return x.HoldSeconds
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetHolder() uint32 {
+	if x != nil {
+		return x.Holder
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetHoldEndsAtMs() int64 {
+	if x != nil {
+		return x.HoldEndsAtMs
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetWinner() uint32 {
+	if x != nil {
+		return x.Winner
+	}
+	return 0
+}
+
+func (x *WorldMatch) GetReadyPlayers() []uint32 {
+	if x != nil {
+		return x.ReadyPlayers
+	}
+	return nil
+}
+
+func (x *WorldMatch) GetBothPlayersPresent() bool {
+	if x != nil {
+		return x.BothPlayersPresent
+	}
+	return false
+}
+
+func (x *WorldMatch) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 type WorldSnapshot struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Instance        string                 `protobuf:"bytes,1,opt,name=instance,proto3" json:"instance,omitempty"`
@@ -1085,14 +1206,17 @@ type WorldSnapshot struct {
 	LastBattle      *WorldBattleReport     `protobuf:"bytes,8,opt,name=last_battle,json=lastBattle,proto3" json:"last_battle,omitempty"`
 	Battles         []*WorldBattle         `protobuf:"bytes,9,rep,name=battles,proto3" json:"battles,omitempty"`
 	// 当客户端已持有此版本时，回包省略 tiles，沿用缓存的地块。
-	TileRevision  *uint64 `protobuf:"varint,10,opt,name=tile_revision,json=tileRevision,proto3,oneof" json:"tile_revision,omitempty"`
+	TileRevision *uint64     `protobuf:"varint,10,opt,name=tile_revision,json=tileRevision,proto3,oneof" json:"tile_revision,omitempty"`
+	Match        *WorldMatch `protobuf:"bytes,11,opt,name=match,proto3" json:"match,omitempty"`
+	// 玩家席位的版本。离线超时后重新入场会得到新版本。
+	YourSeat      uint64 `protobuf:"varint,12,opt,name=your_seat,json=yourSeat,proto3" json:"your_seat,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorldSnapshot) Reset() {
 	*x = WorldSnapshot{}
-	mi := &file_proto_world_proto_msgTypes[7]
+	mi := &file_proto_world_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1104,7 +1228,7 @@ func (x *WorldSnapshot) String() string {
 func (*WorldSnapshot) ProtoMessage() {}
 
 func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[7]
+	mi := &file_proto_world_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1117,7 +1241,7 @@ func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldSnapshot.ProtoReflect.Descriptor instead.
 func (*WorldSnapshot) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{7}
+	return file_proto_world_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WorldSnapshot) GetInstance() string {
@@ -1190,6 +1314,20 @@ func (x *WorldSnapshot) GetTileRevision() uint64 {
 	return 0
 }
 
+func (x *WorldSnapshot) GetMatch() *WorldMatch {
+	if x != nil {
+		return x.Match
+	}
+	return nil
+}
+
+func (x *WorldSnapshot) GetYourSeat() uint64 {
+	if x != nil {
+		return x.YourSeat
+	}
+	return 0
+}
+
 type WorldReply struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Result       WorldResult            `protobuf:"varint,1,opt,name=result,proto3,enum=slg.world.v1.WorldResult" json:"result,omitempty"`
@@ -1205,7 +1343,7 @@ type WorldReply struct {
 
 func (x *WorldReply) Reset() {
 	*x = WorldReply{}
-	mi := &file_proto_world_proto_msgTypes[8]
+	mi := &file_proto_world_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1355,7 @@ func (x *WorldReply) String() string {
 func (*WorldReply) ProtoMessage() {}
 
 func (x *WorldReply) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[8]
+	mi := &file_proto_world_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +1368,7 @@ func (x *WorldReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldReply.ProtoReflect.Descriptor instead.
 func (*WorldReply) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{8}
+	return file_proto_world_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WorldReply) GetResult() WorldResult {
@@ -1284,14 +1422,15 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x11continuous_battle\x18\x06 \x01(\bR\x10continuousBattle\x12*\n" +
 	"\x11retreat_battle_id\x18\a \x01(\x04R\x0fretreatBattleId\x126\n" +
 	"\n" +
-	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\"\xdb\x02\n" +
+	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\"\xf5\x02\n" +
 	"\fWorldRequest\x12%\n" +
 	"\x0eknown_instance\x18\x01 \x01(\tR\rknownInstance\x12%\n" +
 	"\x0eknown_revision\x18\x02 \x01(\x04R\rknownRevision\x12.\n" +
 	"\x05order\x18\x03 \x01(\v2\x18.slg.world.v1.MarchOrderR\x05order\x12+\n" +
 	"\x0fknown_battle_id\x18\x04 \x01(\x04H\x00R\rknownBattleId\x88\x01\x01\x12+\n" +
 	"\x0fknown_report_id\x18\x05 \x01(\x04H\x01R\rknownReportId\x88\x01\x01\x123\n" +
-	"\x13known_tile_revision\x18\x06 \x01(\x04H\x02R\x11knownTileRevision\x88\x01\x01B\x12\n" +
+	"\x13known_tile_revision\x18\x06 \x01(\x04H\x02R\x11knownTileRevision\x88\x01\x01\x12\x18\n" +
+	"\arematch\x18\a \x01(\bR\arematchB\x12\n" +
 	"\x10_known_battle_idB\x12\n" +
 	"\x10_known_report_idB\x16\n" +
 	"\x14_known_tile_revision\"^\n" +
@@ -1361,7 +1500,18 @@ const file_proto_world_proto_rawDesc = "" +
 	"\rattacker_type\x18\x11 \x01(\x0e2\x17.slg.world.v1.TroopTypeR\fattackerType\x12<\n" +
 	"\rdefender_type\x18\x12 \x01(\x0e2\x17.slg.world.v1.TroopTypeR\fdefenderType\x12:\n" +
 	"\aterrain\x18\x13 \x01(\x0e2 .slg.world.v1.BattlefieldTerrainR\aterrain\x12\x1c\n" +
-	"\texchanges\x18\x14 \x01(\rR\texchanges\"\xd0\x03\n" +
+	"\texchanges\x18\x14 \x01(\rR\texchanges\"\xb1\x02\n" +
+	"\n" +
+	"WorldMatch\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x04R\x06number\x12*\n" +
+	"\x11objective_tile_id\x18\x02 \x01(\rR\x0fobjectiveTileId\x12!\n" +
+	"\fhold_seconds\x18\x03 \x01(\rR\vholdSeconds\x12\x16\n" +
+	"\x06holder\x18\x04 \x01(\rR\x06holder\x12%\n" +
+	"\x0fhold_ends_at_ms\x18\x05 \x01(\x03R\fholdEndsAtMs\x12\x16\n" +
+	"\x06winner\x18\x06 \x01(\rR\x06winner\x12#\n" +
+	"\rready_players\x18\a \x03(\rR\freadyPlayers\x120\n" +
+	"\x14both_players_present\x18\b \x01(\bR\x12bothPlayersPresent\x12\x0e\n" +
+	"\x02id\x18\t \x01(\tR\x02id\"\x9d\x04\n" +
 	"\rWorldSnapshot\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x1f\n" +
@@ -1375,7 +1525,9 @@ const file_proto_world_proto_rawDesc = "" +
 	"lastBattle\x123\n" +
 	"\abattles\x18\t \x03(\v2\x19.slg.world.v1.WorldBattleR\abattles\x12(\n" +
 	"\rtile_revision\x18\n" +
-	" \x01(\x04H\x00R\ftileRevision\x88\x01\x01B\x10\n" +
+	" \x01(\x04H\x00R\ftileRevision\x88\x01\x01\x12.\n" +
+	"\x05match\x18\v \x01(\v2\x18.slg.world.v1.WorldMatchR\x05match\x12\x1b\n" +
+	"\tyour_seat\x18\f \x01(\x04R\byourSeatB\x10\n" +
 	"\x0e_tile_revision\"\xab\x02\n" +
 	"\n" +
 	"WorldReply\x121\n" +
@@ -1388,7 +1540,7 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x0eWorldMessageId\x12 \n" +
 	"\x1cWORLD_MESSAGE_ID_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18WORLD_MESSAGE_ID_REQUEST\x10\x03\x12\x1a\n" +
-	"\x16WORLD_MESSAGE_ID_REPLY\x10\x04*\x85\x03\n" +
+	"\x16WORLD_MESSAGE_ID_REPLY\x10\x04*\xa6\x03\n" +
 	"\vWorldResult\x12\x13\n" +
 	"\x0fWORLD_RESULT_OK\x10\x00\x12\x15\n" +
 	"\x11WORLD_RESULT_FULL\x10\x01\x12\x1f\n" +
@@ -1402,7 +1554,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"!WORLD_RESULT_REINFORCEMENT_CLOSED\x10\t\x12 \n" +
 	"\x1cWORLD_RESULT_BATTLE_CAPACITY\x10\n" +
 	"\x12\x1e\n" +
-	"\x1aWORLD_RESULT_BATTLE_CLOSED\x10\v*i\n" +
+	"\x1aWORLD_RESULT_BATTLE_CLOSED\x10\v\x12\x1f\n" +
+	"\x1bWORLD_RESULT_MATCH_FINISHED\x10\f*i\n" +
 	"\tTroopType\x12\x1a\n" +
 	"\x16TROOP_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TROOP_TYPE_SPEAR\x10\x01\x12\x12\n" +
@@ -1427,7 +1580,7 @@ func file_proto_world_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_world_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_proto_world_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_proto_world_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_proto_world_proto_goTypes = []any{
 	(WorldMessageId)(0),       // 0: slg.world.v1.WorldMessageId
 	(WorldResult)(0),          // 1: slg.world.v1.WorldResult
@@ -1440,8 +1593,9 @@ var file_proto_world_proto_goTypes = []any{
 	(*WorldMarch)(nil),        // 8: slg.world.v1.WorldMarch
 	(*WorldBattle)(nil),       // 9: slg.world.v1.WorldBattle
 	(*WorldBattleReport)(nil), // 10: slg.world.v1.WorldBattleReport
-	(*WorldSnapshot)(nil),     // 11: slg.world.v1.WorldSnapshot
-	(*WorldReply)(nil),        // 12: slg.world.v1.WorldReply
+	(*WorldMatch)(nil),        // 11: slg.world.v1.WorldMatch
+	(*WorldSnapshot)(nil),     // 12: slg.world.v1.WorldSnapshot
+	(*WorldReply)(nil),        // 13: slg.world.v1.WorldReply
 }
 var file_proto_world_proto_depIdxs = []int32{
 	2,  // 0: slg.world.v1.MarchOrder.troop_type:type_name -> slg.world.v1.TroopType
@@ -1460,14 +1614,15 @@ var file_proto_world_proto_depIdxs = []int32{
 	8,  // 13: slg.world.v1.WorldSnapshot.marches:type_name -> slg.world.v1.WorldMarch
 	10, // 14: slg.world.v1.WorldSnapshot.last_battle:type_name -> slg.world.v1.WorldBattleReport
 	9,  // 15: slg.world.v1.WorldSnapshot.battles:type_name -> slg.world.v1.WorldBattle
-	1,  // 16: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
-	11, // 17: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
-	10, // 18: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	11, // 16: slg.world.v1.WorldSnapshot.match:type_name -> slg.world.v1.WorldMatch
+	1,  // 17: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
+	12, // 18: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
+	10, // 19: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_proto_world_proto_init() }
@@ -1476,15 +1631,15 @@ func file_proto_world_proto_init() {
 		return
 	}
 	file_proto_world_proto_msgTypes[1].OneofWrappers = []any{}
-	file_proto_world_proto_msgTypes[7].OneofWrappers = []any{}
 	file_proto_world_proto_msgTypes[8].OneofWrappers = []any{}
+	file_proto_world_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_world_proto_rawDesc), len(file_proto_world_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -142,6 +142,7 @@ func (a *testAccount) Register(_ context.Context, account, password string) erro
 type memoryTickets struct {
 	mu      sync.Mutex
 	tickets map[string]string
+	resumes map[string]string
 }
 
 func (s *memoryTickets) Issue(_ context.Context, account string) (string, error) {
@@ -164,6 +165,23 @@ func (s *memoryTickets) Consume(_ context.Context, ticket string) (string, error
 	}
 	delete(s.tickets, ticket)
 	return account, nil
+}
+
+func (s *memoryTickets) IssueResume(_ context.Context, account string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resumes == nil {
+		s.resumes = make(map[string]string)
+	}
+	token := rand.Text()
+	s.resumes[token] = account
+	return token, nil
+}
+
+func (s *memoryTickets) Resume(_ context.Context, token string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resumes[token], nil
 }
 
 func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler http.Handler, consumer *gateway.Sessions) {
@@ -257,7 +275,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 		t.Fatal("missing login ticket or incorrect TCP port")
 	}
 
-	connect := func(value string, version uint32) (rpc.Frame, error) {
+	connect := func(request *sessionpb.ConnectRequest) (rpc.Frame, error) {
 		conn, err := net.DialTimeout("tcp", tcpServer.Addr().String(), 3*time.Second)
 		if err != nil {
 			return rpc.Frame{}, err
@@ -266,7 +284,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 		if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 			return rpc.Frame{}, err
 		}
-		payload, err := proto.Marshal(&sessionpb.ConnectRequest{Ticket: value, ProtocolVersion: version})
+		payload, err := proto.Marshal(request)
 		if err != nil {
 			return rpc.Frame{}, err
 		}
@@ -277,7 +295,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	}
 	expectClosed := func(value string, version uint32) {
 		t.Helper()
-		if _, err := connect(value, version); err != io.EOF {
+		if _, err := connect(&sessionpb.ConnectRequest{Ticket: value, ProtocolVersion: version}); err != io.EOF {
 			t.Fatalf("expected gateway to close the rejected connection, got %v", err)
 		}
 	}
@@ -290,7 +308,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			frame, err := connect(ticket.GetTicket(), 1)
+			frame, err := connect(&sessionpb.ConnectRequest{Ticket: ticket.GetTicket(), ProtocolVersion: 1})
 			results <- result{frame, err}
 		}()
 	}
@@ -315,7 +333,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	if err := proto.Unmarshal(frame.Payload, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.GetAccount() != account || reply.GetSessionId() == 0 {
+	if reply.GetAccount() != account || reply.GetSessionId() == 0 || reply.GetResumeToken() != "" {
 		t.Fatal("invalid authenticated session")
 	}
 	expectClosed(ticket.GetTicket(), 1)
@@ -338,7 +356,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	}
 	defer ws.Close()
 	_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
-	payload, err := proto.Marshal(&sessionpb.ConnectRequest{Ticket: webTicket.Ticket, ProtocolVersion: 1})
+	payload, err := proto.Marshal(&sessionpb.ConnectRequest{Ticket: webTicket.Ticket, ProtocolVersion: 1, RequestResume: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +382,7 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	if err := proto.Unmarshal(wsFrame.Payload, &webReply); err != nil {
 		t.Fatal(err)
 	}
-	if wsFrame.ID != 2 || wsFrame.Sequence != 7 || webReply.Account != account || webReply.SessionId == 0 {
+	if wsFrame.ID != 2 || wsFrame.Sequence != 7 || webReply.Account != account || webReply.SessionId == 0 || webReply.ResumeToken == "" {
 		t.Fatal("invalid WebSocket session")
 	}
 	expectClosed(webTicket.Ticket, 1)
@@ -377,4 +395,20 @@ func runLoginAndTCPConnect(t *testing.T, account, password string, loginHandler 
 	}
 	stopLogin()
 	login(account, password, http.StatusServiceUnavailable)
+	_ = ws.Close()
+	// 登录服务停机后仍可用重连凭据认证。回执丢失也可用同一凭据重试。
+	for range 2 {
+		resumed, err := connect(&sessionpb.ConnectRequest{ResumeToken: webReply.ResumeToken, ProtocolVersion: 1})
+		var resumedReply sessionpb.ConnectReply
+		if err != nil || resumed.ID != 2 || resumed.Sequence != 7 || proto.Unmarshal(resumed.Payload, &resumedReply) != nil ||
+			resumedReply.GetAccount() != account || resumedReply.GetSessionId() == 0 || resumedReply.GetResumeExpired() {
+			t.Fatalf("could not authenticate a resumed connection: %v", err)
+		}
+	}
+	expectClosed(webReply.ResumeToken, 1)
+	bad, err := connect(&sessionpb.ConnectRequest{ResumeToken: webTicket.Ticket, ProtocolVersion: 1})
+	var expired sessionpb.ConnectReply
+	if err != nil || proto.Unmarshal(bad.Payload, &expired) != nil || !expired.GetResumeExpired() || expired.GetSessionId() != 0 {
+		t.Fatalf("an unknown resume token did not return an unauthenticated reply: %v", err)
+	}
 }

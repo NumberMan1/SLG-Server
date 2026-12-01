@@ -14,7 +14,8 @@ namespace slg {
 // 用 Orbit 队列独占一张地图。网络线程通过这里提交命令，队列内执行地图更新和交锋。
 class WorldActor {
 public:
-    WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::seconds checkpointInterval, int radius, std::unique_ptr<WorldStore> store);
+    WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::seconds checkpointInterval, int radius,
+               std::chrono::seconds objectiveHold, std::unique_ptr<WorldStore> store);
     ~WorldActor();
 
     // 事件提交后回执。等待超时的写入仍可提交，客户端须沿用原指令 ID 重试。

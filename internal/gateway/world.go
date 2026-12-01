@@ -100,7 +100,7 @@ func (s *Sessions) WorldHandler(upstream *socket.Connector) socket.Handler {
 		}
 		var payload []byte
 		var err error
-		if request.GetOrder() != nil {
+		if request.GetOrder() != nil || request.GetRematch() {
 			select {
 			case writes <- struct{}{}:
 				defer func() { <-writes }()

@@ -232,6 +232,8 @@ type ConnectRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Ticket          string                 `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
 	ProtocolVersion uint32                 `protobuf:"varint,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	ResumeToken     string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	RequestResume   bool                   `protobuf:"varint,4,opt,name=request_resume,json=requestResume,proto3" json:"request_resume,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -280,10 +282,26 @@ func (x *ConnectRequest) GetProtocolVersion() uint32 {
 	return 0
 }
 
+func (x *ConnectRequest) GetResumeToken() string {
+	if x != nil {
+		return x.ResumeToken
+	}
+	return ""
+}
+
+func (x *ConnectRequest) GetRequestResume() bool {
+	if x != nil {
+		return x.RequestResume
+	}
+	return false
+}
+
 type ConnectReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Account       string                 `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
 	SessionId     uint64                 `protobuf:"varint,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ResumeToken   string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	ResumeExpired bool                   `protobuf:"varint,4,opt,name=resume_expired,json=resumeExpired,proto3" json:"resume_expired,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -332,6 +350,20 @@ func (x *ConnectReply) GetSessionId() uint64 {
 	return 0
 }
 
+func (x *ConnectReply) GetResumeToken() string {
+	if x != nil {
+		return x.ResumeToken
+	}
+	return ""
+}
+
+func (x *ConnectReply) GetResumeExpired() bool {
+	if x != nil {
+		return x.ResumeExpired
+	}
+	return false
+}
+
 var File_proto_session_proto protoreflect.FileDescriptor
 
 const file_proto_session_proto_rawDesc = "" +
@@ -346,14 +378,18 @@ const file_proto_session_proto_rawDesc = "" +
 	"\n" +
 	"LoginReply\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\x12\x19\n" +
-	"\btcp_port\x18\x02 \x01(\rR\atcpPort\"S\n" +
+	"\btcp_port\x18\x02 \x01(\rR\atcpPort\"\x9d\x01\n" +
 	"\x0eConnectRequest\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\x12)\n" +
-	"\x10protocol_version\x18\x02 \x01(\rR\x0fprotocolVersion\"G\n" +
+	"\x10protocol_version\x18\x02 \x01(\rR\x0fprotocolVersion\x12!\n" +
+	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\x12%\n" +
+	"\x0erequest_resume\x18\x04 \x01(\bR\rrequestResume\"\x91\x01\n" +
 	"\fConnectReply\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x02 \x01(\x04R\tsessionId*\x84\x01\n" +
+	"session_id\x18\x02 \x01(\x04R\tsessionId\x12!\n" +
+	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\x12%\n" +
+	"\x0eresume_expired\x18\x04 \x01(\bR\rresumeExpired*\x84\x01\n" +
 	"\x10SessionMessageId\x12\"\n" +
 	"\x1eSESSION_MESSAGE_ID_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"SESSION_MESSAGE_ID_CONNECT_REQUEST\x10\x01\x12$\n" +

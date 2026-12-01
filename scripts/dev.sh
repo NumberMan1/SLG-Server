@@ -167,6 +167,7 @@ export SLG_MYSQL_DSN
 export SLG_GAME_MYSQL_DSN=${SLG_GAME_MYSQL_DSN:-}
 export SLG_WORLD_ID=${SLG_WORLD_ID:-frontier}
 export SLG_WORLD_RADIUS=${SLG_WORLD_RADIUS:-2}
+export SLG_WORLD_HOLD_SECONDS=${SLG_WORLD_HOLD_SECONDS:-30}
 export SLG_WORLD_CHECKPOINT_SECONDS=${SLG_WORLD_CHECKPOINT_SECONDS:-30}
 export SLG_REDIS_MODE=${SLG_REDIS_MODE:-cluster}
 if [ "$SLG_REDIS_MODE" = cluster ]; then
@@ -259,7 +260,7 @@ run_podman "$@" --name "$gateway" \
     --env SLG_ETCD_ENDPOINTS --env "SLG_ETCD_PREFIX=$SLG_ETCD_PREFIX" --env SLG_ETCD_USERNAME --env SLG_ETCD_PASSWORD \
     "$image" /slg/gateway
 run_podman "$@" --name "$game_server" --restart=on-failure --env SLG_GAME_ADDR=0.0.0.0:8081 --env SLG_GAME_RPC_ADDR=0.0.0.0:8083 \
-    --env SLG_WORLD_IDLE_SECONDS --env SLG_WORLD_ID --env SLG_WORLD_RADIUS --env SLG_WORLD_CHECKPOINT_SECONDS --env SLG_GAME_MYSQL_DSN --env SLG_MYSQL_DSN \
+    --env SLG_WORLD_IDLE_SECONDS --env SLG_WORLD_ID --env SLG_WORLD_RADIUS --env SLG_WORLD_HOLD_SECONDS --env SLG_WORLD_CHECKPOINT_SECONDS --env SLG_GAME_MYSQL_DSN --env SLG_MYSQL_DSN \
     "$image" /slg/game-server
 
 # 通过实际网关验证登录依赖、Redis 票据读写及 Orbit 玩法连接。

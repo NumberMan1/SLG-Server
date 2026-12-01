@@ -31,9 +31,13 @@ message LoginReply {
 message ConnectRequest {
   string ticket = 1;
   uint32 protocol_version = 2;
+  string resume_token = 3;
+  bool request_resume = 4;
 }
 
 message ConnectReply {
   string account = 1;
   uint64 session_id = 2;
+  string resume_token = 3;
+  bool resume_expired = 4;
 }

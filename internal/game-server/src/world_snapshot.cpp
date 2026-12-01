@@ -26,14 +26,17 @@ std::int64_t World::logicalTime(Clock::time_point time) const {
 }
 
 Json World::persistedHeader(Clock::time_point at) const {
+    Json match{{"number", matchNumber_}, {"id", matchId_}, {"holder", objectiveHolder_}, {"winner", winner_}, {"ready", rematchReady_}};
+    if (objectiveHolder_ != 0) match["hold_seconds"] = holdDuration_.count();
+    if (objectiveHolder_ != 0 && winner_ == 0) match["hold_ends_ns"] = logicalTime(holdEnds_);
     return {{"clock_ns", logicalTime(at)}, {"instance", instance_}, {"revision", revision_}, {"map_tiles", tiles_.size()},
-            {"tile_revision", tileRevision_},
+            {"tile_revision", tileRevision_}, {"match", std::move(match)},
             {"next_revision", nextRevision_}, {"next_battle", nextBattleId_}, {"next_report", nextReportId_}};
 }
 
 Json World::persistedPlayer(Player player, Clock::time_point at) const {
     if (player.account.empty()) return nullptr;
-    settleReserves(player, at);
+    if (winner_ == 0) settleReserves(player, at);
     // 保留已有格式字段，旧存档中的兵力和补兵基准可直接继续使用。
     Json entry{{"account", player.account}, {"seat", player.seat}, {"reserves", player.reserves},
                {"reserve_revision", 0}};
@@ -79,6 +82,7 @@ std::string World::save(Clock::time_point at) const {
 std::string World::event(const World& previous, Clock::time_point at, const std::string& writer) const {
     auto data = persistedHeader(at);
     data.update({{"event_format", eventFormat}, {"writer", writer}});
+    if (matchNumber_ != previous.matchNumber_) data["reset_reports"] = true;
     for (const auto id : changedTiles_) {
         const auto index = id - 1;
         const auto& tile = tiles_[index];
@@ -114,14 +118,21 @@ void World::publish(World& previous) {
     }
     previous.players_ = players_;
     previous.instance_ = instance_;
+    previous.matchId_ = matchId_;
     previous.revision_ = revision_;
     previous.tileRevision_ = tileRevision_;
     previous.nextRevision_ = nextRevision_;
     previous.nextBattleId_ = nextBattleId_;
-    if (previous.nextReportId_ != nextReportId_) {
+    if (previous.nextReportId_ != nextReportId_ || previous.matchNumber_ != matchNumber_) {
         previous.battleReports_ = battleReports_;
         previous.nextReportId_ = nextReportId_;
     }
+    previous.matchNumber_ = matchNumber_;
+    previous.objectiveHolder_ = objectiveHolder_;
+    previous.holdDuration_ = holdDuration_;
+    previous.holdEnds_ = holdEnds_;
+    previous.winner_ = winner_;
+    previous.rematchReady_ = rematchReady_;
     clearChanges();
 }
 
@@ -169,6 +180,8 @@ World::RestoreState World::restore(std::string_view payload, const std::function
             }
             if (change.contains("tile_revision")) data["tile_revision"] = change.at("tile_revision");
             else if (change.contains("tiles")) data["tile_revision"] = change.at("revision");
+            if (change.contains("match")) data["match"] = change.at("match");
+            if (change.value("reset_reports", false)) data["reports"] = Json::array();
             for (const auto* field : {"tiles", "players"}) {
                 if (const auto records = change.find(field); records != change.end()) {
                     for (const auto& record : *records) data.at(field).at(record.at(0).get<std::size_t>()) = record.at(1);
@@ -225,6 +238,7 @@ World::RestoreState World::restore(std::string_view payload, const std::function
     };
 
     instance_ = data.at("instance").get<std::string>();
+    matchId_ = instance_;
     revision_ = data.at("revision").get<std::uint64_t>();
     tileRevision_ = data.at("tile_revision").get<std::uint64_t>();
     nextRevision_ = data.at("next_revision").get<std::uint64_t>();
@@ -300,6 +314,27 @@ World::RestoreState World::restore(std::string_view payload, const std::function
             battle.value("last_attacker_losses", 0u), battle.value("last_defender_losses", 0u)});
     }
     battleReports_ = data.at("reports").get<std::deque<Json>>();
+    // 旧存档延续原地图。首次推进时为已有的白石渡归属开启一段完整的占领计时。
+    if (const auto match = data.find("match"); match != data.end()) {
+        matchId_ = match->value("id", instance_);
+        matchNumber_ = match->at("number").get<std::uint64_t>();
+        objectiveHolder_ = match->at("holder").get<int>();
+        winner_ = match->at("winner").get<int>();
+        rematchReady_ = match->at("ready").get<std::array<bool, 2>>();
+        if (matchNumber_ == 0 || objectiveHolder_ < 0 || objectiveHolder_ > static_cast<int>(players_.size()) ||
+            (winner_ != 0 && (winner_ != objectiveHolder_ || !engagements_.empty())) ||
+            (objectiveHolder_ != 0 && (hasOpenSeat() || tiles_[objectiveTile_ - 1].owner != objectiveHolder_)) ||
+            (winner_ == 0 && (rematchReady_[0] || rematchReady_[1])) || (rematchReady_[0] && rematchReady_[1])) {
+            throw std::runtime_error("invalid saved match state");
+        }
+        if (objectiveHolder_ != 0) {
+            holdDuration_ = std::chrono::seconds(match->at("hold_seconds").get<std::int64_t>());
+            if (holdDuration_ <= std::chrono::seconds::zero() || holdDuration_ > std::chrono::hours(24)) {
+                throw std::runtime_error("invalid saved objective hold duration");
+            }
+            if (winner_ == 0) holdEnds_ = timeAt(*match, "hold_ends");
+        }
+    }
     newOrder_.reset();
     return {now, legacy};
 }
@@ -313,6 +348,7 @@ void World::pauseFor(Clock::duration duration) {
         if (player.marching) player.marching->arrives += duration;
     }
     for (auto& [_, engagement] : engagements_) engagement.roundEnds += duration;
+    if (objectiveHolder_ != 0 && winner_ == 0) holdEnds_ += duration;
 }
 
 std::vector<SavedOrder> World::legacyOrders() const {

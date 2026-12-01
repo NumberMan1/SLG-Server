@@ -17,8 +17,8 @@ constexpr auto leaseSafetyMargin = std::chrono::milliseconds(100);
 }  // 匿名命名空间
 
 WorldActor::WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::seconds checkpointInterval, int radius,
-                       std::unique_ptr<WorldStore> store)
-    : world_(seatIdleTimeout, radius), writerId_(world_.instance()), store_(std::move(store)), checkpointInterval_(checkpointInterval), queue_(64, {
+                       std::chrono::seconds objectiveHold, std::unique_ptr<WorldStore> store)
+    : world_(seatIdleTimeout, radius, objectiveHold), writerId_(world_.instance()), store_(std::move(store)), checkpointInterval_(checkpointInterval), queue_(64, {
           .interval = std::chrono::milliseconds(50),
           .update = [this](auto) { advance(); },
           .on_error = [](std::exception_ptr error) {
@@ -127,7 +127,7 @@ void WorldActor::receive(const std::shared_ptr<Request>& request) {
         return;
     }
     // 提交期间只给已确认的玩家提供快照。首次分配席位也属于写入，访客不会占住请求线程。
-    if (pending_ && !request->body.contains("order")) {
+    if (pending_ && !World::isMutation(request->body)) {
         if (committed_->hasPlayer(request->account)) {
             world_.touch(request->account);
             committed_->touch(request->account);

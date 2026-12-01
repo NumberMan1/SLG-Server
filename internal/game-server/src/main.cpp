@@ -58,7 +58,7 @@ orbit::RequestReply handleWorld(slg::WorldActor& world, MutationSlots& slots, co
         return reply(unavailable);
     }
     const auto& request = body["request"];
-    const bool writes = request.contains("order");
+    const bool writes = slg::World::isMutation(request);
     if (writes && !slots.try_acquire()) return reply(unavailable);
     // 等待 MySQL 的在途指令只占用一部分 RPC 槽位，余下的用于查询和探活。
     const auto release = [](MutationSlots* slot) { slot->release(); };
@@ -75,7 +75,8 @@ int main() {
         const auto rpc = slg::addressFromEnv("SLG_GAME_RPC_ADDR", "127.0.0.1:8083");
         slg::WorldActor world(std::chrono::seconds(positiveFromEnv("SLG_WORLD_IDLE_SECONDS", 60)),
             std::chrono::seconds(positiveFromEnv("SLG_WORLD_CHECKPOINT_SECONDS", 30)),
-            positiveFromEnv("SLG_WORLD_RADIUS", 2), slg::WorldStore::fromEnvironment());
+            positiveFromEnv("SLG_WORLD_RADIUS", 2), std::chrono::seconds(positiveFromEnv("SLG_WORLD_HOLD_SECONDS", 30)),
+            slg::WorldStore::fromEnvironment());
         MutationSlots mutationSlots(maxWorldPending / 2);
         orbit::RequestServer requests(rpc.host, rpc.port, {
             {worldRequestId, [&](std::stop_token, const orbit::rpc::Frame& frame) {

@@ -28,7 +28,7 @@ import (
 
 func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 	t.Setenv("SLG_WORLD_IDLE_SECONDS", "60")
-	game, stopGame := startCPPGameServer(t, "127.0.0.1:0", "SLG_WORLD_RADIUS=7")
+	game, stopGame := startCPPGameServer(t, "127.0.0.1:0", "SLG_WORLD_RADIUS=7", "SLG_WORLD_HOLD_SECONDS=10")
 	upstream, waitForUpstream := startWorldUpstream(t, game)
 	tickets := &memoryTickets{}
 	handle := gateway.NewSessions(tickets).WorldHandler(upstream)
@@ -69,7 +69,7 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 
 	aConn := connectTCP()
 	a := exchangeWorldTCP(aConn, options.MaxPayload)
-	authenticateWorld(t, tickets, a, "player-a")
+	auth := authenticateWorld(t, tickets, a, "player-a")
 	bConn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(webURL, "http")+"/v1/session",
 		http.Header{"Origin": []string{webURL}})
 	if err != nil {
@@ -112,21 +112,32 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 	}
 	order := knownWorld(aState)
 	order.Order = &pb.MarchOrder{CommandId: "test-march-a", TargetTileId: target.GetId()}
-	started := queryWorld(t, a, order)
-	if started.GetResult() != pb.WorldResult_WORLD_RESULT_OK || len(started.GetSnapshot().GetMarches()) != 1 {
-		t.Fatalf("march did not start: %v", started)
+	// 只发送行军，不读取回执。由另一端确认生效后关闭连接。
+	payload, err := proto.Marshal(order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rpc.Write(aConn, rpc.Frame{ID: reqID, Sequence: 2, Payload: payload}, options.MaxPayload); err != nil {
+		t.Fatal(err)
 	}
 	bDelta := knownWorld(bState)
 	bDelta.KnownTileRevision = bState.TileRevision
-	bMarching := queryWorld(t, b, bDelta).GetSnapshot()
+	var bMarching *pb.WorldSnapshot
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		bMarching = queryWorld(t, b, bDelta).GetSnapshot()
+		if len(bMarching.GetMarches()) == 1 {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
 	if len(bMarching.GetMarches()) != 1 || bMarching.GetMarches()[0].GetTargetTileId() != target.GetId() ||
 		len(bMarching.GetTiles()) != 0 || bMarching.GetTileRevision() != bState.GetTileRevision() {
 		t.Fatalf("player B should receive the march and keep cached tiles: %v", bMarching)
 	}
 	_ = aConn.Close()
-	saved := started.GetSnapshot()
-	reconnected := exchangeWorldTCP(connectTCP(), options.MaxPayload)
-	authenticateWorld(t, tickets, reconnected, "player-a")
+	aConn = connectTCP()
+	reconnected := exchangeWorldTCP(aConn, options.MaxPayload)
+	connectWorld(t, reconnected, "player-a", &pb.ConnectRequest{ResumeToken: auth.GetResumeToken(), ProtocolVersion: 1})
 
 	// 等待真实进程结算，再用原指令重试，确认重连不会再次派兵。
 	deadline := time.Now().Add(5 * time.Second)
@@ -144,10 +155,9 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 		}
 		time.Sleep(75 * time.Millisecond)
 	}
-	order.KnownRevision = saved.GetRevision()
 	replayed := queryWorld(t, reconnected, order)
 	if replayed.GetResult() != pb.WorldResult_WORLD_RESULT_OK ||
-		replayed.GetSnapshot().GetYourPlayer() != 1 ||
+		replayed.GetSnapshot().GetYourSeat() != aState.GetYourSeat() ||
 		tileAt(replayed.GetSnapshot(), -1, 0).GetOwner() != 1 ||
 		len(replayed.GetSnapshot().GetMarches()) != 0 {
 		t.Fatalf("reconnect replay changed the outcome: %v", replayed)
@@ -197,14 +207,17 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 		defense.GetDefenderSurvivors() != 30 || tileAt(defended, -1, 0).GetOwner() != 1 || tileAt(defended, -1, 0).GetGarrison() != 30 {
 		t.Fatalf("defense was not applied correctly: %v", defended)
 	}
-	_ = queryWorld(t, reconnected, &pb.WorldRequest{})
+	_ = aConn.Close()
 	issueMarch("capture-attack", -1, 60)
 	captured := waitForWorld(func(reply *pb.WorldReply) bool {
 		return reply.GetSnapshot().GetLastBattle().GetBattleId() > defense.GetBattleId()
 	})
-	shared := queryWorld(t, reconnected, &pb.WorldRequest{}).GetSnapshot()
+	reconnected = exchangeWorldTCP(connectTCP(), options.MaxPayload)
+	connectWorld(t, reconnected, "player-a", &pb.ConnectRequest{ResumeToken: auth.GetResumeToken(), ProtocolVersion: 1})
+	shared := queryWorld(t, reconnected, &pb.WorldRequest{KnownInstance: aState.GetInstance(), KnownReportId: proto.Uint64(defense.GetReportId())})
 	if !captured.GetLastBattle().GetCaptured() || tileAt(captured, -1, 0).GetOwner() != 2 ||
-		tileAt(captured, -1, 0).GetGarrison() != 45 || !proto.Equal(captured.GetLastBattle(), shared.GetLastBattle()) {
+		tileAt(captured, -1, 0).GetGarrison() != 45 || len(shared.GetBattleReports()) != 1 ||
+		!proto.Equal(captured.GetLastBattle(), shared.GetBattleReports()[0]) {
 		t.Fatalf("the players did not see the same victorious settlement: %v / %v", captured, shared)
 	}
 	// 新客户端经网关读取游标之后的战报和独立的兵力更新。
@@ -215,6 +228,42 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 	if updated.AvailableTroops == nil || len(updated.GetBattleReports()) != 1 ||
 		!proto.Equal(updated.GetBattleReports()[0], captured.GetLastBattle()) {
 		t.Fatalf("gateway did not forward incremental world state: %v", updated)
+	}
+
+	// 结算与再战在同一连接上完成，并淘汰旧局的战报与指令。
+	match := captured.GetMatch()
+	if match.GetObjectiveTileId() != tileAt(captured, 0, 0).GetId() || match.GetHolder() != 2 ||
+		match.GetHoldSeconds() != 10 || match.GetHoldEndsAtMs() == 0 || match.GetWinner() != 0 {
+		t.Fatalf("invalid objective countdown: %v", match)
+	}
+	finished := waitForWorld(func(reply *pb.WorldReply) bool { return reply.GetSnapshot().GetMatch().GetWinner() != 0 })
+	if finished.GetMatch().GetWinner() != 2 || !proto.Equal(finished.GetMatch(), queryWorld(t, reconnected, &pb.WorldRequest{}).GetSnapshot().GetMatch()) {
+		t.Fatalf("TCP and WebSocket disagree on the winner: %v", finished.GetMatch())
+	}
+	late := knownWorld(finished)
+	late.Order = &pb.MarchOrder{CommandId: "too-late", TargetTileId: target.GetId()}
+	if result := queryWorld(t, reconnected, late).GetResult(); result != pb.WorldResult_WORLD_RESULT_MATCH_FINISHED {
+		t.Fatalf("finished match accepted a new march: %v", result)
+	}
+	rematch := &pb.WorldRequest{KnownInstance: finished.GetInstance(), Rematch: true}
+	for range 2 {
+		ready := queryWorld(t, reconnected, rematch).GetSnapshot()
+		if votes := ready.GetMatch().GetReadyPlayers(); ready.GetInstance() != finished.GetInstance() || len(votes) != 1 || votes[0] != 1 {
+			t.Fatalf("one vote opened a new match: %v", ready.GetMatch())
+		}
+	}
+	next := queryWorld(t, b, rematch).GetSnapshot()
+	if next.GetInstance() == finished.GetInstance() || next.GetMatch().GetNumber() != match.GetNumber()+1 ||
+		next.GetMatch().GetWinner() != 0 || tileAt(next, 0, 0).GetOwner() != 0 || tileAt(next, -1, 0).GetGarrison() != 0 ||
+		next.GetAvailableTroops() != next.GetTroopCapacity() || next.GetYourPlayer() != 2 || next.GetLastBattle() != nil {
+		t.Fatalf("invalid rematch state: %v", next)
+	}
+	if retry := queryWorld(t, reconnected, rematch); retry.GetResult() != pb.WorldResult_WORLD_RESULT_WORLD_CHANGED ||
+		retry.GetSnapshot().GetInstance() != next.GetInstance() || retry.GetSnapshot().GetYourPlayer() != 1 {
+		t.Fatalf("old rematch retry changed the new match: %v", retry)
+	}
+	if retry := queryWorld(t, reconnected, order); retry.GetResult() != pb.WorldResult_WORLD_RESULT_WORLD_CHANGED {
+		t.Fatalf("old march retry affected the new match: %v", retry)
 	}
 
 	// 游戏服断线时保留前端会话；新游戏进程启动后，网关重建内网请求连接。
@@ -314,11 +363,12 @@ func TestWorldReclaimsExpiredSeat(t *testing.T) {
 	// 持续刷新一号玩家，二号玩家在离线宽限期后释放尚未到达的行军和出生地。
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if got := world("active-player", nil).GetSnapshot().GetYourPlayer(); got != 1 {
+		if got := world("active-player", nil).GetSnapshot(); got.GetYourPlayer() != 1 || got.GetYourSeat() != a.GetYourSeat() {
 			t.Fatalf("active player lost its seat: %v", got)
 		}
 		if c := world("waiting-player", nil).GetSnapshot(); c != nil {
 			if c.GetYourPlayer() != 2 || c.GetInstance() == a.GetInstance() ||
+				c.GetYourSeat() == b.GetYourSeat() || c.GetMatch().GetId() != a.GetMatch().GetId() ||
 				tileAt(c, -2, 0).GetOwner() != 1 || tileAt(c, 1, 0).GetOwner() != 0 || len(c.GetMarches()) != 0 {
 				t.Fatalf("invalid world after reclaiming the seat: %v", c)
 			}
@@ -755,22 +805,28 @@ func exchangeWorldTCP(conn net.Conn, maxPayload int) worldExchange {
 	}
 }
 
-func authenticateWorld(t *testing.T, tickets *memoryTickets, send worldExchange, account string) {
+func authenticateWorld(t *testing.T, tickets *memoryTickets, send worldExchange, account string) *pb.ConnectReply {
 	t.Helper()
 	ticket, err := tickets.Issue(t.Context(), account)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := proto.Marshal(&pb.ConnectRequest{Ticket: ticket, ProtocolVersion: 1})
+	return connectWorld(t, send, account, &pb.ConnectRequest{Ticket: ticket, ProtocolVersion: 1, RequestResume: true})
+}
+
+func connectWorld(t *testing.T, send worldExchange, account string, request *pb.ConnectRequest) *pb.ConnectReply {
+	t.Helper()
+	payload, err := proto.Marshal(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	frame, err := send(rpc.Frame{ID: uint16(pb.SessionMessageId_SESSION_MESSAGE_ID_CONNECT_REQUEST), Sequence: 1, Payload: payload})
 	var reply pb.ConnectReply
 	if err != nil || frame.ID != uint16(pb.SessionMessageId_SESSION_MESSAGE_ID_CONNECT_REPLY) ||
-		proto.Unmarshal(frame.Payload, &reply) != nil || reply.GetAccount() != account {
+		proto.Unmarshal(frame.Payload, &reply) != nil || reply.GetAccount() != account || reply.GetSessionId() == 0 {
 		t.Fatalf("invalid session reply: %v, %v", frame, err)
 	}
+	return &reply
 }
 
 func queryWorld(t *testing.T, send worldExchange, request *pb.WorldRequest) *pb.WorldReply {

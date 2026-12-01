@@ -20,17 +20,19 @@ const (
 	maxWorldReplyPayload = 8192
 )
 
-type ticketConsumer interface {
+type sessionCredentials interface {
 	Consume(ctx context.Context, ticket string) (string, error)
+	IssueResume(ctx context.Context, account string) (string, error)
+	Resume(ctx context.Context, token string) (string, error)
 }
 
-// Sessions 为 TCP 和 WebSocket 连接提供相同的一次性票据认证流程。
+// Sessions 为 TCP 和 WebSocket 提供相同的登录票据与重连凭据认证。
 type Sessions struct {
-	tickets ticketConsumer
+	tickets sessionCredentials
 }
 
 // NewSessions 使用给定的票据存储创建会话认证处理器。
-func NewSessions(tickets ticketConsumer) *Sessions {
+func NewSessions(tickets sessionCredentials) *Sessions {
 	return &Sessions{tickets: tickets}
 }
 
@@ -43,7 +45,7 @@ func SessionOptions() (socket.Options, error) {
 	}, err
 }
 
-// Connect 校验握手帧，消费票据后为连接绑定账号，并按请求序号返回会话信息。
+// Connect 校验握手帧和凭据，为连接绑定账号并按请求序号返回会话信息。
 func (s *Sessions) Connect(ctx context.Context, session *socket.Session, frame rpc.Frame) error {
 	if _, authenticated := session.Value(sessionKey); authenticated ||
 		frame.ID != uint16(sessionpb.SessionMessageId_SESSION_MESSAGE_ID_CONNECT_REQUEST) || frame.Sequence == 0 ||
@@ -56,15 +58,37 @@ func (s *Sessions) Connect(ctx context.Context, session *socket.Session, frame r
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	// 先验证消息类型和协议版本，再消费不可重复使用的票据。
-	account, err := s.tickets.Consume(ctx, request.GetTicket())
-	if err != nil {
-		return fmt.Errorf("consume ticket: %w", err)
+	reply := &sessionpb.ConnectReply{}
+	if token := request.GetResumeToken(); token != "" {
+		if request.GetTicket() != "" || request.GetRequestResume() {
+			return errors.New("invalid resume request")
+		}
+		account, err := s.tickets.Resume(ctx, token)
+		if err != nil {
+			return fmt.Errorf("resume session: %w", err)
+		}
+		reply.Account, reply.ResumeExpired = account, account == ""
+	} else {
+		// 登录票据只消费一次，旧客户端保持原有的认证流程。
+		account, err := s.tickets.Consume(ctx, request.GetTicket())
+		if err != nil {
+			return fmt.Errorf("consume ticket: %w", err)
+		}
+		reply.Account = account
+		if request.GetRequestResume() {
+			reply.ResumeToken, err = s.tickets.IssueResume(ctx, account)
+			if err != nil {
+				return fmt.Errorf("issue resume token: %w", err)
+			}
+		}
 	}
-	if err := session.SetValue(sessionKey, account); err != nil {
-		return err
+	if !reply.ResumeExpired {
+		if err := session.SetValue(sessionKey, reply.Account); err != nil {
+			return err
+		}
+		reply.SessionId = session.ID()
 	}
-	body, err := proto.Marshal(&sessionpb.ConnectReply{Account: account, SessionId: session.ID()})
+	body, err := proto.Marshal(reply)
 	if err != nil {
 		return err
 	}

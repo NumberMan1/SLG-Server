@@ -55,6 +55,7 @@ sh scripts/dev.sh status
 | `SLG_MYSQL_ADDRESS` | 空 | 直接运行进程时可覆盖 MySQL TCP 地址，沿用连接串中的凭据和数据库 |
 | `SLG_WORLD_ID` | `frontier` | 同一数据库内的地图存档 ID，长度最多 64 字节。每个 ID 由一个游戏服进程写入 |
 | `SLG_WORLD_RADIUS` | `2` | 六边形地图半径，支持 2 到 7。扩图保留已有地块 ID。半径大于 2 时需要新版网关和 Unity |
+| `SLG_WORLD_HOLD_SECONDS` | `30` | 连续守住白石渡所需的秒数，范围为 1 到 86400。修改后从下一次开始计时起生效 |
 | `SLG_WORLD_CHECKPOINT_SECONDS` | `30` | 有未覆盖的事件时生成后台快照的间隔。累计 128 个事件可提前触发 |
 | `SLG_REDIS_MODE` | `cluster` | Redis 连接模式 |
 | `SLG_REDIS_ADDRESSES` | Dev 脚本在 `gm-dev` 网络使用三个 `gm-redis-*` 节点，其他网络使用三个 `slg-dev-redis-*` 节点。直接运行网关使用 `127.0.0.1:6379` | Cluster 种子地址以逗号分隔，单机模式必须填写一个地址 |
@@ -98,6 +99,8 @@ sh scripts/dev.sh down
 ```
 
 登录服务通过 MySQL 校验密码并把一次性票据写入 Redis，通过 etcd 公布给网关。认证通过后，两个账号分别取得出生地。Unity 可直接创建第二个账号，也可用 `SLG_DEMO_ACCOUNT` 和 `SLG_DEMO_PASSWORD` 配置联调账号。占领中立地块后可以攻打相邻敌方领地。游戏服的 `WorldActor` 调用战斗规则并提交战果，双方看到同一份战报。
+
+两个席位都有玩家时，白石渡的占领方可以开始胜利倒计时。敌军抵达白石渡并开战会中断倒计时，交战结束后重新计算。倒计时到期由游戏服判定胜负，双方在原连接上确认再战后开启新局。升级现有部署时先更新网关，再更新游戏服和 Unity 客户端。
 
 Go 进程通过 NumberMan1/log 把结构化 JSON 写到标准输出，日志用 `service` 标识进程。Podman 联调时可用 `podman logs <容器名>` 查看，容器分别为 `slg-dev-gateway`、`slg-dev-login-server` 和 `slg-dev-game-server`。
 

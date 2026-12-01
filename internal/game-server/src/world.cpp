@@ -70,9 +70,13 @@ battle::Terrain World::Tile::terrain() const {
     return battle::Terrain::plains;
 }
 
-World::World(std::chrono::seconds seatIdleTimeout, int radius)
-    : instance_(instanceId()), syncRevisionOffset_(syncRevisionOffset(instance_)), seatIdleTimeout_(seatIdleTimeout), radius_(radius) {
+World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold)
+    : instance_(instanceId()), matchId_(instance_), syncRevisionOffset_(syncRevisionOffset(instance_)), seatIdleTimeout_(seatIdleTimeout),
+      radius_(radius), objectiveHold_(objectiveHold) {
     if (radius < 2 || radius > 7) throw std::invalid_argument("SLG_WORLD_RADIUS must be between 2 and 7");
+    if (objectiveHold_ <= std::chrono::seconds::zero() || objectiveHold_ > std::chrono::hours(24)) {
+        throw std::invalid_argument("SLG_WORLD_HOLD_SECONDS must be between 1 and 86400");
+    }
     // 保留原始 19 个地块的 ID，扩图时逐环追加，已有行军、战斗和存档仍使用原 ID。
     for (int ring = 2; ring <= radius; ++ring) {
         for (int r = -ring; r <= ring; ++r) {
@@ -81,18 +85,26 @@ World::World(std::chrono::seconds seatIdleTimeout, int radius)
                 if (distance > ring || (ring > 2 && distance < ring)) continue;
                 Tile tile{static_cast<int>(tiles_.size()) + 1, q, r};
                 if (r == 0 && (q == -2 || q == 2)) tile.home = q == -2 ? 1 : 2;
+                if (q == 0 && r == 0) objectiveTile_ = tile.id;
                 tiles_.push_back(tile);
             }
         }
     }
 }
 
+bool World::isMutation(const Json& request) {
+    return request.contains("order") || request.contains("rematch");
+}
+
 World::Result World::update(const std::string& account, const Json& request) {
     const auto now = Clock::now();
     step(now);
     const auto order = request.find("order");
+    const auto rematch = request.find("rematch");
+    const auto known = request.find("known_instance");
+    const bool sameInstance = known != request.end() && *known == instance_;
     auto index = findPlayer(account);
-    if (index < 0 && order == request.end()) {
+    if (index < 0 && !isMutation(request)) {
         index = join(account, now);
     }
     if (index >= 0) {
@@ -101,17 +113,16 @@ World::Result World::update(const std::string& account, const Json& request) {
 
     Result result = Result::ok;
     if (index < 0) {
-        if (order == request.end()) {
-            result = Result::full;
-        } else {
-            result = request.contains("known_instance") && request["known_instance"] == instance_
-                ? Result::invalid_order : Result::world_changed;
-        }
+        result = !isMutation(request) ? Result::full : sameInstance ? Result::invalid_order : Result::world_changed;
+    } else if (rematch != request.end()) {
+        if (!sameInstance) result = Result::world_changed;
+        else if (*rematch != true || order != request.end()) result = Result::invalid_order;
+        else result = confirmRematch(index, now);
     } else if (order != request.end()) {
-        const auto known = request.find("known_instance");
         result = known != request.end() && known->is_string() && !known->get_ref<const std::string&>().empty()
-            ? placeOrder(index, *order, now, *known == instance_) : Result::world_changed;
+            ? placeOrder(index, *order, now, sameInstance) : Result::world_changed;
     }
+    if (winner_ == 0) updateObjective(now);
     return result;
 }
 
@@ -138,7 +149,7 @@ Json World::reply(int index, Result result, const Json& request, Clock::time_poi
         const auto reportCursor = request.find("known_report_id");
         const bool incremental = battleCursor != request.end() || reportCursor != request.end();
         const auto firstPending = engagements_.empty() ? nextBattleId_ : engagements_.begin()->first;
-        const auto reserves = reservesAt(players_[index], now);
+        const auto reserves = winner_ == 0 ? reservesAt(players_[index], now) : players_[index].reserves;
         // 旧客户端用地图版本和补兵进度共同判断快照。超过补兵上限的变化均来自地图事件。
         // 重启会重新计算绝对到点时间，因此同步版本包含本进程标记；存档实例仍用于原指令重试。
         const auto layoutOffset = static_cast<std::uint64_t>(radius_ - 2) << 52;
@@ -252,6 +263,7 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
         return prior->second == placed ? Result::ok : rejected;
     }
     if (!sameInstance) return Result::world_changed;
+    if (winner_ != 0) return Result::match_finished;
     if (withdrawing != 0) return retreat(index, id, placed, now);
     if (player.marching) {
         return Result::already_marching;
@@ -361,6 +373,7 @@ void World::returnTroops(Player& player, std::uint32_t troops, Clock::time_point
 }
 
 bool World::recordReplenishmentSince(Clock::time_point saved, Clock::time_point now) {
+    if (winner_ != 0) return false;
     const auto changed = std::ranges::any_of(players_, [saved, now](const Player& player) {
         return !player.account.empty() && reservesAt(player, saved) != reservesAt(player, now);
     });
@@ -465,6 +478,8 @@ void World::advance(Clock::time_point now) {
                 continuous ? 0 : rounds ? battleRounds : 1,
                 active->arrives + (continuous ? combatInterval : rounds ? roundDuration : std::chrono::seconds(0)),
                 seed, active->troops, target.garrison});
+            // 抵达白石渡即中断占领计时。即便使用一次结算的旧客户端，也要在战斗结束后重新计时。
+            if (target.id == objectiveTile_) objectiveHolder_ = 0;
             changedBattles_.insert(id);
             active.reset();
             revision_ = nextRevision_++;
@@ -475,6 +490,13 @@ void World::advance(Clock::time_point now) {
 void World::tick() { step(Clock::now()); }
 
 void World::step(Clock::time_point now) {
+    if (winner_ != 0) {
+        // 结算期间保留双方席位。有人超时离场才开放新局，留下的玩家继续使用原连接。
+        if (std::ranges::any_of(players_, [this, now](const Player& player) {
+            return now - player.lastSeen >= seatIdleTimeout_;
+        })) startNextMatch(now);
+        return;
+    }
     // 写入等待或调度延迟可能同时留下多个到期事件，按原截止时间补推进。
     for (;;) {
         auto next = now;
@@ -482,11 +504,13 @@ void World::step(Clock::time_point now) {
             if (player.marching) next = std::min(next, player.marching->arrives);
         }
         for (const auto& [_, engagement] : engagements_) next = std::min(next, engagement.roundEnds);
+        if (objectiveHolder_ != 0) next = std::min(next, holdEnds_);
         expireSeats(next);
         // 同一时刻先接收行军，再结算交锋，否则晚到的援军可能参与先前已经到期的战损。
         advance(next);
         settleDueBattles(next);
-        if (next == now) return;
+        updateObjective(next);
+        if (next == now || winner_ != 0) return;
     }
 }
 
@@ -577,10 +601,81 @@ void World::finishBattle(const Engagement& engagement, const battle::Result& res
     revision_ = nextRevision_++;
 }
 
+void World::updateObjective(Clock::time_point now) {
+    const bool contested = std::ranges::any_of(engagements_, [this](const auto& entry) {
+        return entry.second.task.target == objectiveTile_;
+    });
+    const int holder = contested || hasOpenSeat() ? 0 : tiles_[objectiveTile_ - 1].owner;
+    if (holder != objectiveHolder_) {
+        objectiveHolder_ = holder;
+        holdDuration_ = objectiveHold_;
+        holdEnds_ = now + holdDuration_;
+        revision_ = nextRevision_++;
+    }
+    if (holder == 0 || now < holdEnds_) return;
+
+    // 到期时固定赛果，停止地图上的行军与交战。双方先有完整的离线宽限期查看结果。
+    winner_ = holder;
+    for (auto& player : players_) {
+        settleReserves(player, now);
+        player.lastSeen = std::max(player.lastSeen, now);
+        player.marching.reset();
+    }
+    for (const auto& [id, _] : engagements_) changedBattles_.insert(id);
+    engagements_.clear();
+    revision_ = nextRevision_++;
+}
+
+World::Result World::confirmRematch(int index, Clock::time_point now) {
+    if (winner_ == 0) return Result::invalid_order;
+    if (rematchReady_[index]) return Result::ok;
+    rematchReady_[index] = true;
+    if (std::ranges::all_of(rematchReady_, [](bool ready) { return ready; })) startNextMatch(now);
+    else revision_ = nextRevision_++;
+    return Result::ok;
+}
+
+void World::startNextMatch(Clock::time_point now) {
+    ++matchNumber_;
+    winner_ = objectiveHolder_ = 0;
+    rematchReady_ = {};
+    instance_ = instanceId();
+    matchId_ = instance_;
+    // 新局的席位版本与指令记录一起轮换，旧局回执不会被误用到新局。
+    for (auto& player : players_) {
+        auto account = std::move(player.account);
+        const bool keep = !account.empty() && now - player.lastSeen < seatIdleTimeout_;
+        player = Player{};
+        if (!keep) continue;
+        player.account = std::move(account);
+        player.lastSeen = now;
+        player.lastReinforcement = now;
+        player.seat = nextRevision_++;
+        player.orders = std::make_shared<OrderHistory>();
+    }
+    for (auto& tile : tiles_) {
+        const int owner = tile.home != 0 && !players_[tile.home - 1].account.empty() ? tile.home : 0;
+        setTileState(tile, owner, 0);
+    }
+    battleReports_.clear();
+    revision_ = nextRevision_++;
+}
+
+Json World::matchSnapshot(Clock::time_point now, std::int64_t unixMs) const {
+    const auto duration = objectiveHolder_ == 0 ? objectiveHold_ : holdDuration_;
+    Json match{{"number", matchNumber_}, {"id", matchId_}, {"objective_tile_id", objectiveTile_}, {"hold_seconds", duration.count()},
+               {"holder", objectiveHolder_}, {"winner", winner_}, {"both_players_present", !hasOpenSeat()}};
+    if (objectiveHolder_ != 0 && winner_ == 0) match["hold_ends_at_ms"] = projectedTime(holdEnds_, now, unixMs);
+    for (std::size_t i = 0; i < rematchReady_.size(); ++i) {
+        if (rematchReady_[i]) match["ready_players"].push_back(i + 1);
+    }
+    return match;
+}
+
 Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, Clock::time_point now, std::int64_t unixMs,
                      bool includeTiles) const {
-    Json data{{"instance", instance_}, {"revision", revision}, {"your_player", index + 1},
-              {"available_troops", reserves}, {"troop_capacity", battle::maximumTroops}};
+    Json data{{"instance", instance_}, {"revision", revision}, {"your_player", index + 1}, {"your_seat", players_[index].seat},
+              {"available_troops", reserves}, {"troop_capacity", battle::maximumTroops}, {"match", matchSnapshot(now, unixMs)}};
     if (includeTiles) {
         auto& tiles = data["tiles"] = Json::array();
         for (const auto& tile : tiles_) {
