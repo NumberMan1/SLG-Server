@@ -263,8 +263,25 @@ func TestSharedNeutralTileSettlesInArrivalOrder(t *testing.T) {
 			time.Sleep(60 * time.Millisecond)
 		}
 	}
-	a, b := read(west), read(east)
+	a := read(west)
 	send(west, "west-border", tileAt(a, -1, 0), 20, a)
+	alone := waitFor(func(snapshot *pb.WorldSnapshot) bool {
+		return tileAt(snapshot, -1, 0).GetOwner() == 1
+	})
+	// 一号玩家已走到中央地块旁，但二号玩家尚未入场。
+	early := knownWorld(alone)
+	early.KnownReportId = proto.Uint64(0)
+	early.Order = &pb.MarchOrder{CommandId: "west-center", TargetTileId: tileAt(alone, 0, 0).GetId(), Troops: 60}
+	rejected := world(west, early)
+	if rejected.GetResult() != pb.WorldResult_WORLD_RESULT_INVALID_TARGET ||
+		rejected.GetAvailableTroops() < alone.GetAvailableTroops() {
+		t.Fatalf("solo march to the central objective was not rejected without spending troops: %v", rejected)
+	}
+	if state := read(west); len(state.GetMarches()) != 0 || tileAt(state, 0, 0).GetOwner() != 0 {
+		t.Fatalf("the central objective changed before the second player joined: %v", state)
+	}
+
+	b := read(east)
 	send(east, "east-border", tileAt(b, 1, 0), 20, b)
 	ready := waitFor(func(snapshot *pb.WorldSnapshot) bool {
 		return tileAt(snapshot, -1, 0).GetOwner() == 1 && tileAt(snapshot, 1, 0).GetOwner() == 2
@@ -291,6 +308,58 @@ func TestSharedNeutralTileSettlesInArrivalOrder(t *testing.T) {
 		tileAt(settled, 0, 0).GetGarrison() != 50 || len(settled.GetMarches()) != 0 ||
 		!proto.Equal(report, read(east).GetLastBattle()) {
 		t.Fatalf("the late arrival did not settle one shared battle against the first arrival: %v", settled)
+	}
+}
+
+func TestCentralObjectiveMarchReturnsWhenOpponentSeatChanges(t *testing.T) {
+	t.Setenv("SLG_WORLD_IDLE_SECONDS", "2")
+	address, _ := startCPPGameServer(t, "127.0.0.1:0")
+	world := directWorld(t, address)
+	const west, east, replacement = "west", "east", "replacement"
+	const troops = 40
+	march := func(state *pb.WorldSnapshot, command string, q int32) *pb.WorldReply {
+		request := knownWorld(state)
+		request.Order = &pb.MarchOrder{CommandId: command, TargetTileId: tileAt(state, q, 0).GetId(), Troops: troops}
+		return world(west, request)
+	}
+	waitForWest := func(expect func(*pb.WorldSnapshot) bool) *pb.WorldSnapshot {
+		t.Helper()
+		deadline := time.Now().Add(6 * time.Second)
+		for {
+			state := world(west, nil).GetSnapshot()
+			if expect(state) {
+				return state
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("world did not reach the expected state: %v", state)
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}
+	if reply := march(world(west, nil).GetSnapshot(), "west-border", -1); reply.GetResult() != pb.WorldResult_WORLD_RESULT_OK {
+		t.Fatalf("failed to reach the central objective's border: %v", reply)
+	}
+	border := waitForWest(func(state *pb.WorldSnapshot) bool { return tileAt(state, -1, 0).GetOwner() == 1 })
+	if state := world(east, nil).GetSnapshot(); state.GetYourPlayer() != 2 {
+		t.Fatalf("opponent did not join: %v", state)
+	}
+	if reply := march(border, "west-center", 0); reply.GetResult() != pb.WorldResult_WORLD_RESULT_OK {
+		t.Fatalf("march should start once the opponent joins: %v", reply)
+	}
+
+	// 在部队抵达前用新玩家占据第二席位，并持续刷新新席位直至行军结束。
+	duringMarch := waitForWest(func(_ *pb.WorldSnapshot) bool {
+		return world(replacement, nil).GetSnapshot().GetYourPlayer() == 2
+	})
+	if len(duringMarch.GetMarches()) != 1 {
+		t.Fatalf("the replacement did not join before the central march arrived: %v", duringMarch)
+	}
+	settled := waitForWest(func(state *pb.WorldSnapshot) bool {
+		world(replacement, nil)
+		return len(state.GetMarches()) == 0
+	})
+	if tileAt(settled, 0, 0).GetOwner() != 0 || settled.GetAvailableTroops() < duringMarch.GetAvailableTroops()+troops {
+		t.Fatalf("the troops should return without taking the central objective: %v", settled)
 	}
 }
 

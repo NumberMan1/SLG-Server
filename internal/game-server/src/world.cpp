@@ -272,6 +272,8 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
         marchingType = attacker ? task.request.attackerType : task.request.defenderType;
     } else {
         if (target.owner == index + 1 || target.home != 0) return Result::invalid_target;
+        // 双方入场后才开放中央据点，首位玩家仍可向其他地块出征。
+        if (target.isCentralObjective() && hasOpenSeat()) return Result::invalid_target;
         for (const auto& [_, engagement] : engagements_) {
             if (engagement.task.attacker == index + 1) return Result::already_marching;
             if (engagement.task.target == target.id) return Result::reserved;
@@ -447,7 +449,13 @@ void World::advance(Clock::time_point now) {
             revision_ = nextRevision_++;
         } else if (target.owner == 0) {
             // 先抵达的部队占领中立地，后到的部队读取更新后的归属和驻军。
-            setTileState(target, index + 1, active->troops, active->troopType);
+            // 中央据点要求对手在受理时已入场，且到达时仍在同一席位，防止旧行军绕过限制。
+            const auto opponentSeat = players_[1 - index].seat;
+            if (target.isCentralObjective() && (opponentSeat == 0 || opponentSeat > active->dispatchRevision)) {
+                returnTroops(player, active->troops, now);
+            } else {
+                setTileState(target, index + 1, active->troops, active->troopType);
+            }
             active.reset();
             revision_ = nextRevision_++;
         } else {

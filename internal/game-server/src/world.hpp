@@ -82,6 +82,7 @@ private:
         int owner = 0;
         std::uint32_t garrison = 0;
         battle::TroopType garrisonType = battle::TroopType::militia;
+        bool isCentralObjective() const { return q == 0 && r == 0; }
         battle::Terrain terrain() const;
     };
 
