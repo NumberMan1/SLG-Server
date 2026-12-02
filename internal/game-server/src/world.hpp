@@ -30,6 +30,7 @@ public:
 // World 持有一张地图的权威状态，只能由 WorldActor 的队列线程调用。
 class World {
 public:
+    static constexpr std::size_t maxPlayers = 4;
     using Clock = std::chrono::steady_clock;
     using ApplyEvent = std::function<void(std::string_view)>;
     struct RestoreState {
@@ -40,15 +41,19 @@ public:
     enum class Result {
         ok = 0, full = 1, invalid_target = 2, already_marching = 3,
         reserved = 4, invalid_order = 5, world_changed = 6, insufficient_troops = 8,
-        reinforcement_closed = 9, battle_capacity = 10, battle_closed = 11, match_finished = 12
+        reinforcement_closed = 9, battle_capacity = 10, battle_closed = 11, match_finished = 12,
+        room_not_found = 13, alliance_full = 14, insufficient_grain = 15, barracks_full = 16,
+        leave_blocked = 17, room_occupied_elsewhere = 18, room_unavailable = 19, seat_lost = 20
     };
 
-    World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold);
+    World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom);
 
-    // 行军和再战确认均需要等待写入提交后再回执。
+    // 行军、经营和再战确认均需要等待写入提交后再回执。
     static bool isMutation(const nlohmann::json& request);
-    // 查询会为首次出现的账号分配出生地，写入请求只允许已进入地图的账号。
-    Result update(const std::string& account, const nlohmann::json& request);
+    // 入房请求无旧实例，旧地图轮询不能分配新席位。
+    static bool requestsEntry(const nlohmann::json& request);
+    // 入房许可覆盖首次分配席位，其他请求只能操作现有席位。
+    Result update(const std::string& account, const nlohmann::json& request, bool mayJoin);
     // 周期推进无人查询的地图，和请求处理共用同一套到期规则。
     void tick();
     // 写入进行中可读取已提交状态，已有玩家的访问仍刷新离线计时。
@@ -72,11 +77,13 @@ public:
     void restoreOrder(SavedOrder order);
     std::vector<SavedOrder> legacyOrders() const;
     std::optional<SavedOrder> takeOrder();
-    std::array<std::uint64_t, 2> seats() const;
+    std::array<std::uint64_t, maxPlayers> seats() const;
+    // 返回当前席位账号，供房间入口在不读取地图的情况下检查重复占位。
+    std::vector<std::string> occupants() const;
 
 private:
     static constexpr std::size_t battleReportLimit = 8;
-    enum class CombatMode { instant, rounds, continuous };
+    enum class OrderMode { instant, rounds, continuous, recruit, buildFarm };
 
     struct Tile {
         int id, q, r;
@@ -84,6 +91,7 @@ private:
         int owner = 0;
         std::uint32_t garrison = 0;
         battle::TroopType garrisonType = battle::TroopType::militia;
+        bool farm = false;
         battle::Terrain terrain() const;
     };
 
@@ -92,7 +100,7 @@ private:
         std::uint32_t troops;
         Clock::time_point arrives;
         std::uint64_t dispatchRevision;
-        CombatMode combatMode;
+        OrderMode combatMode;
         std::uint64_t reinforcement;
         battle::TroopType troopType = battle::TroopType::militia;
         bool operator==(const March&) const = default;
@@ -101,7 +109,7 @@ private:
     struct PlacedOrder {
         int target;
         std::uint32_t troops;
-        CombatMode combatMode;
+        OrderMode combatMode;
         std::uint64_t reinforcement;
         std::uint64_t retreat;
         battle::TroopType troopType = battle::TroopType::militia;
@@ -126,6 +134,7 @@ private:
         std::uint32_t attackerWaiting = 0, defenderWaiting = 0;
         std::uint32_t attackerReinforcements = 0, defenderReinforcements = 0;
         std::uint32_t lastAttackerLosses = 0, lastDefenderLosses = 0;
+        std::set<int> allies;
 
         bool continuous() const { return rounds == 0; }
         bool acceptsReinforcement() const { return continuous() || task.round < rounds; }
@@ -138,24 +147,39 @@ private:
         Clock::time_point lastReinforcement;
         std::uint32_t reserves = battle::maximumTroops;
         std::uint64_t seat = 0;
+        std::uint32_t grain = 60'000;
+        std::int64_t grainSince = 0;
         // 已发布的读视图只读取地图字段，与权威世界共享但不访问指令记录。
         std::shared_ptr<OrderHistory> orders;
         std::optional<March> marching;
     };
 
     int findPlayer(const std::string& account) const;
-    int join(const std::string& account, Clock::time_point now);
+    int join(const std::string& account, Clock::time_point now, std::uint32_t alliance);
+    int alliance(int player) const;
+    bool allied(int first, int second) const;
+    bool hasOpposition() const;
     Result placeOrder(int index, const nlohmann::json& order, Clock::time_point now, bool sameInstance);
     Result retreat(int index, const std::string& commandId, const PlacedOrder& order, Clock::time_point now);
-    static std::uint32_t reservesAt(const Player& player, Clock::time_point now);
-    static void settleReserves(Player& player, Clock::time_point now);
-    static void returnTroops(Player& player, std::uint32_t troops, Clock::time_point now);
+    std::uint32_t reservesAt(const Player& player, Clock::time_point now) const;
+    void settleReserves(Player& player, Clock::time_point now) const;
+    void returnTroops(Player& player, std::uint32_t troops, Clock::time_point now) const;
+    Result economyOrder(int index, const nlohmann::json& order, Clock::time_point now, bool sameInstance);
+    std::uint32_t grainIncome(int player) const;
+    std::uint32_t grainAt(const Player& player, std::uint32_t income, Clock::time_point now) const;
+    void settleGrain(int player, Clock::time_point now);
+    nlohmann::json economySnapshot(int player, Clock::time_point now) const;
     void rememberOrder(Player& player, const std::string& id, const PlacedOrder& order);
-    void setTileState(Tile& tile, int owner, std::uint32_t garrison, battle::TroopType type = battle::TroopType::militia);
+    void setTileState(Tile& tile, int owner, std::uint32_t garrison, std::optional<Clock::time_point> now,
+                      battle::TroopType type = battle::TroopType::militia);
     static SavedOrder savedOrder(std::uint64_t seat, const std::string& id, const PlacedOrder& order);
-    void expireSeats(Clock::time_point now);
+    bool expireSeats(Clock::time_point now);
+    std::array<bool, maxPlayers> fightingSeats() const;
+    void retireSeat(int index);
+    Result leaveRoom(int index, std::uint64_t seat, Clock::time_point now);
     void updateObjective(Clock::time_point now);
     Result confirmRematch(int index, Clock::time_point now);
+    void advanceRematch(Clock::time_point now);
     void startNextMatch(Clock::time_point now);
     nlohmann::json matchSnapshot(Clock::time_point now, std::int64_t unixMs) const;
     void advance(Clock::time_point now);
@@ -178,18 +202,19 @@ private:
     std::chrono::seconds seatIdleTimeout_;
     int radius_;
     std::chrono::seconds objectiveHold_;
+    std::string teamRoom_;
     int objectiveTile_ = 0;
     std::uint64_t matchNumber_ = 1;
     int objectiveHolder_ = 0;
     std::chrono::seconds holdDuration_{};
     Clock::time_point holdEnds_{};
     int winner_ = 0;
-    std::array<bool, 2> rematchReady_{};
+    std::vector<bool> rematchReady_;
     std::uint64_t revision_ = 1;
     std::uint64_t tileRevision_ = 1;
     std::uint64_t nextRevision_ = 2;
     std::vector<Tile> tiles_;
-    std::array<Player, 2> players_;
+    std::vector<Player> players_;
     std::uint64_t nextBattleId_ = 1;
     Engagements engagements_;
     std::uint64_t nextReportId_ = 1;

@@ -40,7 +40,10 @@ Json World::persistedPlayer(Player player, Clock::time_point at) const {
     // 保留已有格式字段，旧存档中的兵力和补兵基准可直接继续使用。
     Json entry{{"account", player.account}, {"seat", player.seat}, {"reserves", player.reserves},
                {"reserve_revision", 0}};
-    if (player.reserves < battle::maximumTroops) entry["last_reinforcement_ns"] = logicalTime(player.lastReinforcement);
+    if (!teamRoom_.empty()) {
+        entry["grain"] = player.grain;
+        entry["grain_since_ns"] = player.grainSince;
+    } else if (player.reserves < battle::maximumTroops) entry["last_reinforcement_ns"] = logicalTime(player.lastReinforcement);
     if (const auto& march = player.marching) {
         entry["march"] = {{"source", march->source}, {"target", march->target}, {"troops", march->troops},
                           {"arrives_ns", logicalTime(march->arrives)}, {"sequence", march->dispatchRevision},
@@ -63,7 +66,8 @@ Json World::persistedBattle(const Engagement& battle) const {
             {"attacker_type", static_cast<unsigned>(task.request.attackerType)},
             {"defender_type", static_cast<unsigned>(task.request.defenderType)},
             {"terrain", static_cast<unsigned>(task.request.terrain)},
-            {"last_attacker_losses", battle.lastAttackerLosses}, {"last_defender_losses", battle.lastDefenderLosses}};
+            {"last_attacker_losses", battle.lastAttackerLosses}, {"last_defender_losses", battle.lastDefenderLosses},
+            {"allies", battle.allies}};
 }
 
 std::string World::save(Clock::time_point at) const {
@@ -72,7 +76,7 @@ std::string World::save(Clock::time_point at) const {
                  {"battles", Json::array()}, {"reports", battleReports_}});
     for (const auto& tile : tiles_) {
         data["tiles"].push_back({{"id", tile.id}, {"q", tile.q}, {"r", tile.r}, {"owner", tile.owner}, {"garrison", tile.garrison},
-                                {"garrison_type", static_cast<unsigned>(tile.garrisonType)}});
+                                {"garrison_type", static_cast<unsigned>(tile.garrisonType)}, {"farm", tile.farm}});
     }
     for (const auto& player : players_) data["players"].push_back(persistedPlayer(player, at));
     for (const auto& [_, battle] : engagements_) data["battles"].push_back(persistedBattle(battle));
@@ -87,13 +91,14 @@ std::string World::event(const World& previous, Clock::time_point at, const std:
         const auto index = id - 1;
         const auto& tile = tiles_[index];
         data["tiles"].push_back({index, {{"owner", tile.owner}, {"garrison", tile.garrison},
-                                        {"garrison_type", static_cast<unsigned>(tile.garrisonType)}}});
+                                        {"garrison_type", static_cast<unsigned>(tile.garrisonType)}, {"farm", tile.farm}}});
     }
     for (std::size_t index = 0; index < players_.size(); ++index) {
         const auto& player = players_[index];
         const auto& old = previous.players_[index];
         if (player.seat != old.seat || player.reserves != old.reserves ||
-            (player.reserves < battle::maximumTroops && player.lastReinforcement != old.lastReinforcement) ||
+            (teamRoom_.empty() && player.reserves < battle::maximumTroops && player.lastReinforcement != old.lastReinforcement) ||
+            player.grain != old.grain || player.grainSince != old.grainSince ||
             player.marching != old.marching) {
             data["players"].push_back({index, persistedPlayer(player, at)});
         }
@@ -226,10 +231,10 @@ World::RestoreState World::restore(std::string_view payload, const std::function
     };
     const auto combatMode = [](const Json& data) {
         const auto mode = data.at("mode").get<int>();
-        if (mode < static_cast<int>(CombatMode::instant) || mode > static_cast<int>(CombatMode::continuous)) {
+        if (mode < static_cast<int>(OrderMode::instant) || mode > static_cast<int>(OrderMode::continuous)) {
             throw std::runtime_error("invalid combat mode in world snapshot");
         }
-        return static_cast<CombatMode>(mode);
+        return static_cast<OrderMode>(mode);
     };
     const auto tileID = [this](const Json& value) {
         const auto id = value.get<int>();
@@ -253,8 +258,10 @@ World::RestoreState World::restore(std::string_view payload, const std::function
         tile.owner = tiles[index].at("owner").get<int>();
         tile.garrison = tiles[index].at("garrison").get<std::uint32_t>();
         tile.garrisonType = savedTroopType(tiles[index], "garrison_type");
+        tile.farm = tiles[index].value("farm", false);
         if (tile.owner < 0 || tile.owner > static_cast<int>(players_.size())) throw std::runtime_error("invalid saved owner");
     }
+    std::set<std::uint64_t> occupiedSeats;
     for (std::size_t index = 0; index < players_.size(); ++index) {
         auto& player = players_[index];
         player = Player{};
@@ -263,21 +270,26 @@ World::RestoreState World::restore(std::string_view payload, const std::function
         player.account = entry.at("account").get<std::string>();
         // 旧版没有席位版本。当前席位序号小于后续的新版本，可用于迁移。
         player.seat = legacy ? index + 1 : entry.at("seat").get<std::uint64_t>();
-        if (player.seat == 0 || player.seat >= nextRevision_ || (index > 0 && player.seat == players_[0].seat)) {
+        if (player.seat == 0 || player.seat >= nextRevision_ || !occupiedSeats.insert(player.seat).second) {
             throw std::runtime_error("invalid saved seat revision");
         }
         player.orders = std::make_shared<OrderHistory>();
         // 恢复后从重新开放连接起计算离线宽限期，读请求的活跃时间无需持续写库。
         player.lastSeen = now;
         player.reserves = entry.at("reserves").get<std::uint32_t>();
-        // 储备达到上限时没有待恢复的补兵时钟，下次扣到上限以下会重新计时。
-        if (format == snapshotFormat && player.reserves < battle::maximumTroops &&
-            entry.at("last_reinforcement_ns").get<std::int64_t>() < clock - timerRange) {
-            // 长时间只回放其他对象的事件时，旧补兵基准可能已足够补满。
-            player.reserves = battle::maximumTroops;
+        player.lastReinforcement = now;
+        if (!teamRoom_.empty()) {
+            player.grain = entry.at("grain").get<std::uint32_t>();
+            player.grainSince = entry.at("grain_since_ns").get<std::int64_t>();
+            if (player.grainSince < 0 || player.grainSince > clock) throw std::runtime_error("invalid saved grain clock");
+        } else {
+            // 旧补兵基准久于可恢复的时钟范围时，自动补兵已足够补满。
+            if (format == snapshotFormat && player.reserves < battle::maximumTroops &&
+                entry.at("last_reinforcement_ns").get<std::int64_t>() < clock - timerRange) player.reserves = battle::maximumTroops;
+            if (format != snapshotFormat || player.reserves < battle::maximumTroops) {
+                player.lastReinforcement = timeAt(entry, "last_reinforcement");
+            }
         }
-        player.lastReinforcement = format != snapshotFormat || player.reserves < battle::maximumTroops
-            ? timeAt(entry, "last_reinforcement") : now;
         if (legacy) {
             for (const auto& [id, order] : entry.at("orders").items()) {
                 player.orders->emplace(id, PlacedOrder{tileID(order.at("target")), order.at("troops").get<std::uint32_t>(),
@@ -306,12 +318,16 @@ World::RestoreState World::restore(std::string_view payload, const std::function
         const battle::Request request{battle.at("rule").get<std::uint32_t>(), battle.at("attacker_troops").get<std::uint32_t>(),
             battle.at("defender_troops").get<std::uint32_t>(), battle.at("round_seed").get<std::uint64_t>(),
             savedTroopType(battle, "attacker_type"), savedTroopType(battle, "defender_type"), terrain};
+        const auto allies = battle.value("allies", std::set<int>{});
+        if (std::ranges::any_of(allies, [this](int ally) { return ally < 1 || ally > static_cast<int>(players_.size()); })) {
+            throw std::runtime_error("invalid saved battle allies");
+        }
         engagements_.emplace(id, Engagement{{id, target, attacker, defender, request, battle.at("round").get<unsigned>()},
             battle.at("rounds").get<unsigned>(), timeAt(battle, "round_ends"), battle.at("seed").get<std::uint64_t>(),
             battle.at("initial_attacker").get<std::uint32_t>(), battle.at("initial_defender").get<std::uint32_t>(),
             battle.at("attacker_waiting").get<std::uint32_t>(), battle.at("defender_waiting").get<std::uint32_t>(),
             battle.at("attacker_reinforcements").get<std::uint32_t>(), battle.at("defender_reinforcements").get<std::uint32_t>(),
-            battle.value("last_attacker_losses", 0u), battle.value("last_defender_losses", 0u)});
+            battle.value("last_attacker_losses", 0u), battle.value("last_defender_losses", 0u), allies});
     }
     battleReports_ = data.at("reports").get<std::deque<Json>>();
     // 旧存档延续原地图。首次推进时为已有的白石渡归属开启一段完整的占领计时。
@@ -320,11 +336,12 @@ World::RestoreState World::restore(std::string_view payload, const std::function
         matchNumber_ = match->at("number").get<std::uint64_t>();
         objectiveHolder_ = match->at("holder").get<int>();
         winner_ = match->at("winner").get<int>();
-        rematchReady_ = match->at("ready").get<std::array<bool, 2>>();
+        rematchReady_ = match->at("ready").get<std::vector<bool>>();
         if (matchNumber_ == 0 || objectiveHolder_ < 0 || objectiveHolder_ > static_cast<int>(players_.size()) ||
             (winner_ != 0 && (winner_ != objectiveHolder_ || !engagements_.empty())) ||
-            (objectiveHolder_ != 0 && (hasOpenSeat() || tiles_[objectiveTile_ - 1].owner != objectiveHolder_)) ||
-            (winner_ == 0 && (rematchReady_[0] || rematchReady_[1])) || (rematchReady_[0] && rematchReady_[1])) {
+            (winner_ == 0 && objectiveHolder_ != 0 && (!hasOpposition() || tiles_[objectiveTile_ - 1].owner != objectiveHolder_)) ||
+            rematchReady_.size() != players_.size() ||
+            (winner_ == 0 && std::ranges::count(rematchReady_, true) != 0)) {
             throw std::runtime_error("invalid saved match state");
         }
         if (objectiveHolder_ != 0) {
@@ -364,11 +381,12 @@ void World::restoreOrder(SavedOrder saved) {
     const auto player = std::ranges::find(players_, saved.seat, &Player::seat);
     if (saved.seat == 0 || player == players_.end() || saved.id.empty() || saved.id.size() > 64 ||
         saved.target < 1 || saved.target > static_cast<int>(tiles_.size()) || saved.troops > battle::maximumTroops ||
-        saved.mode < static_cast<int>(CombatMode::instant) || saved.mode > static_cast<int>(CombatMode::continuous) ||
+        saved.mode < static_cast<int>(OrderMode::instant) ||
+        saved.mode > static_cast<int>(teamRoom_.empty() ? OrderMode::continuous : OrderMode::buildFarm) ||
         saved.troopType > static_cast<unsigned>(battle::TroopType::cavalry)) {
         throw std::runtime_error("invalid saved world command");
     }
-    player->orders->emplace(std::move(saved.id), PlacedOrder{saved.target, saved.troops, static_cast<CombatMode>(saved.mode),
+    player->orders->emplace(std::move(saved.id), PlacedOrder{saved.target, saved.troops, static_cast<OrderMode>(saved.mode),
         saved.reinforcement, saved.retreat, static_cast<battle::TroopType>(saved.troopType)});
 }
 

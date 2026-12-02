@@ -25,6 +25,11 @@ std::string_view setting(const char* name) {
     return {};
 }
 
+void initializeMySQL() {
+    static const auto initialization = mysql_library_init(0, nullptr, nullptr);
+    if (initialization != 0) throw std::runtime_error("initialize MySQL client library");
+}
+
 // 短二进制键用十六进制字面量，世界存档本体通过 BLOB 参数传输。
 std::string binaryLiteral(std::string_view value) {
     constexpr std::string_view hex = "0123456789abcdef";
@@ -209,16 +214,18 @@ private:
     bool initialized_ = false;
 };
 
-WorldStore::WorldStore(Config config, std::string world)
-    : config_(std::move(config)), world_(std::move(world)), key_(binaryLiteral(world_)) {}
+WorldStore::WorldStore(Config config, std::string world, std::string_view pool, std::string_view room)
+    : config_(std::move(config)), world_(std::move(world)), key_(binaryLiteral(world_)), poolKey_(binaryLiteral(pool)),
+      roomKey_(binaryLiteral(room.empty() ? "frontier" : room)) {}
 
-std::unique_ptr<WorldStore> WorldStore::fromEnvironment() {
+std::unique_ptr<WorldStore> WorldStore::fromEnvironment(std::string_view room) {
     auto dsn = setting("SLG_GAME_MYSQL_DSN");
     if (dsn.empty()) dsn = setting("SLG_MYSQL_DSN");
     auto world = setting("SLG_WORLD_ID");
     if (dsn.empty() && world.empty()) return nullptr;
-    if (world.size() > 64) throw std::invalid_argument("SLG_WORLD_ID exceeds 64 bytes");
     if (world.empty()) world = "frontier";
+    if (world.size() > 64) throw std::invalid_argument("SLG_WORLD_ID exceeds 64 bytes");
+    auto worldKey = std::string(world);
 
     // 沿用登录服务的 TCP DSN 格式，游戏服允许单独覆盖凭据或调试地址。
     const auto transport = dsn.rfind("@tcp(");
@@ -258,12 +265,24 @@ std::unique_ptr<WorldStore> WorldStore::fromEnvironment() {
             options.remove_prefix(ampersand + 1);
         }
     }
-    return std::unique_ptr<WorldStore>(new WorldStore(std::move(config), std::string(world)));
+    if (!room.empty()) {
+        // 联盟房始终使用 NUL 命名空间，任意合法双人世界 ID 都无法占用该键。
+        const auto name = worldKey + ':' + std::string(room);
+        initializeMySQL();
+        Connection connection(config);
+        auto* handle = connection.query("SELECT UNHEX(SHA2(" + binaryLiteral(name) + ",256))");
+        std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> result(mysql_store_result(handle), mysql_free_result);
+        if (!result) throw connection.failure("derive room key");
+        const auto row = mysql_fetch_row(result.get());
+        if (!row || !row[0]) throw std::runtime_error("missing room key digest");
+        worldKey.assign(1, '\0');
+        worldKey.append(row[0], mysql_fetch_lengths(result.get())[0]);
+    }
+    return std::unique_ptr<WorldStore>(new WorldStore(std::move(config), std::move(worldKey), world, room));
 }
 
 bool WorldStore::acquireLease(const std::string& writer) const {
-    static const auto initialization = mysql_library_init(0, nullptr, nullptr);
-    if (initialization != 0) throw std::runtime_error("initialize MySQL client library");
+    initializeMySQL();
     Connection connection(config_);
     const auto token = binaryLiteral(writer);
     const auto expires = "(UTC_TIMESTAMP(6) + INTERVAL " + std::to_string(leaseDuration.count()) + " SECOND)";
@@ -409,11 +428,17 @@ void WorldStore::loadEvents(Connection& connection, std::uint64_t after, std::ui
     if (after != head) throw std::runtime_error("world event stream has missing entries");
 }
 
+// 同一份席位范围用于恢复与清理，空位的版本 0 不对应任何回执。
+static std::string seatList(std::span<const std::uint64_t> seats) {
+    std::string result = "0";
+    for (const auto seat : seats) if (seat != 0) result += ',' + std::to_string(seat);
+    return result;
+}
+
 void WorldStore::loadOrders(Connection& connection, World& world) const {
     const auto seats = world.seats();
     auto* handle = connection.query("SELECT seat_revision,command_id,target_tile_id,troops,combat_mode,reinforcement,retreat,troop_type "
-        "FROM slg_world_orders WHERE world_id=" + key_ + " AND seat_revision IN (" + std::to_string(seats[0]) + "," +
-        std::to_string(seats[1]) + ")");
+        "FROM slg_world_orders WHERE world_id=" + key_ + " AND seat_revision IN (" + seatList(seats) + ")");
     std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> result(mysql_use_result(handle), mysql_free_result);
     if (!result) throw connection.failure("load orders");
     while (const auto row = mysql_fetch_row(result.get())) {
@@ -461,8 +486,27 @@ bool WorldStore::initialize(std::optional<std::uint64_t> previous, const std::st
     return true;
 }
 
-bool WorldStore::append(std::uint64_t expectedRevision, const WorldEvent& event, const std::string& writer) const {
-    // 写线程复用 MySQL 会话。事件、流版本和去重表在同一事务提交。
+std::string WorldStore::updateMemberships(Connection& connection, const WorldEvent& event) const {
+    for (const auto& account : event.releasedAccounts) {
+        connection.query("DELETE FROM slg_world_memberships WHERE pool_id=" + poolKey_ + " AND account=" + binaryLiteral(account) +
+                         " AND room=" + roomKey_);
+    }
+    if (event.admittedAccount.empty()) return {};
+    const auto account = binaryLiteral(event.admittedAccount);
+    auto* handle = connection.query("INSERT INTO slg_world_memberships (pool_id,account,room) VALUES (" + poolKey_ + ',' + account +
+                                    ',' + roomKey_ + ") ON DUPLICATE KEY UPDATE room=room");
+    if (mysql_affected_rows(handle) == 1) return {};
+    handle = connection.query("SELECT room FROM slg_world_memberships WHERE pool_id=" + poolKey_ + " AND account=" + account + " FOR UPDATE");
+    std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> result(mysql_store_result(handle), mysql_free_result);
+    if (!result) throw connection.failure("read room membership");
+    const auto row = mysql_fetch_row(result.get());
+    if (!row) throw std::runtime_error("missing room membership");
+    const std::string occupied(row[0], mysql_fetch_lengths(result.get())[0]);
+    return binaryLiteral(occupied) == roomKey_ ? std::string{} : occupied;
+}
+
+WorldStore::AppendResult WorldStore::append(std::uint64_t expectedRevision, const WorldEvent& event, const std::string& writer) const {
+    // 事件、指令回执和跨房席位归属在同一事务提交，失租期间也保留尚未释放的席位。
     thread_local Connection connection(config_);
     const auto next = expectedRevision + 1;
     try {
@@ -471,6 +515,11 @@ bool WorldStore::append(std::uint64_t expectedRevision, const WorldEvent& event,
             " AND revision=" + std::to_string(expectedRevision));
         const bool advanced = mysql_affected_rows(handle) == 1;
         if (advanced) {
+            auto occupied = updateMemberships(connection, event);
+            if (!occupied.empty()) {
+                connection.query("ROLLBACK");
+                return {false, std::move(occupied)};
+            }
             if (!connection.write(Connection::Blob::event, world_, next, event.payload)) {
                 throw std::runtime_error("world event was not appended");
             }
@@ -479,11 +528,11 @@ bool WorldStore::append(std::uint64_t expectedRevision, const WorldEvent& event,
         // 流头或回执行等待期间允许续约。租约只在提交前锁定，失租会回滚整笔事件。
         if (!lockLease(connection, writer)) {
             connection.query("ROLLBACK");
-            return false;
+            return {false, {}};
         }
         if (advanced) {
             connection.query("COMMIT");
-            return true;
+            return {true, {}};
         }
         connection.query("ROLLBACK");
         // 提交回执可能丢失。只有流头仍是同一序号，且该事件内容匹配，才能确认本次写入。
@@ -492,7 +541,7 @@ bool WorldStore::append(std::uint64_t expectedRevision, const WorldEvent& event,
         std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> result(mysql_store_result(handle), mysql_free_result);
         if (!result) throw connection.failure("confirm world event");
         const auto row = mysql_fetch_row(result.get());
-        return row && std::string_view(row[0], mysql_fetch_lengths(result.get())[0]) == event.payload;
+        return {row && std::string_view(row[0], mysql_fetch_lengths(result.get())[0]) == event.payload, {}};
     } catch (...) {
         // 遇到断线或事务内报错时丢弃连接，避免重试隐式提交前一事务。
         connection.reset();
@@ -557,12 +606,12 @@ bool WorldStore::pruneEvents(std::uint64_t coveredThrough) const {
     return mysql_affected_rows(handle) < batchSize;
 }
 
-bool WorldStore::pruneOrders(std::uint64_t before, const std::array<std::uint64_t, 2>& active) const {
+bool WorldStore::pruneOrders(std::uint64_t before, std::span<const std::uint64_t> active) const {
     auto& connection = cleanupConnection();
     constexpr unsigned batchSize = 256;
     auto* handle = connection.query("DELETE FROM slg_world_orders WHERE world_id=" + key_ + " AND seat_revision<" +
-        std::to_string(before) + " AND seat_revision NOT IN (" + std::to_string(active[0]) + "," +
-        std::to_string(active[1]) + ") ORDER BY seat_revision,command_id LIMIT " + std::to_string(batchSize));
+        std::to_string(before) + " AND seat_revision NOT IN (" + seatList(active) +
+        ") ORDER BY seat_revision,command_id LIMIT " + std::to_string(batchSize));
     return mysql_affected_rows(handle) < batchSize;
 }
 

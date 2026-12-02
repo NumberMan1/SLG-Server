@@ -276,7 +276,10 @@ func TestSharedWorldOverTCPAndWebSocket(t *testing.T) {
 	}
 	startCPPGameServer(t, game)
 	waitForUpstream()
-	restarted := queryWorld(t, b, knownWorld(bMarching)).GetSnapshot()
+	if stale := queryWorld(t, b, knownWorld(bMarching)); stale.GetResult() != pb.WorldResult_WORLD_RESULT_SEAT_LOST || stale.GetSnapshot() != nil {
+		t.Fatalf("a stale read should report that the in-memory seat was lost: %v", stale)
+	}
+	restarted := queryWorld(t, b, &pb.WorldRequest{}).GetSnapshot()
 	if restarted.GetInstance() == "" || restarted.GetInstance() == bMarching.GetInstance() {
 		t.Fatalf("expected fresh world after upstream reconnect: %v", restarted)
 	}
@@ -379,7 +382,7 @@ func TestWorldReclaimsExpiredSeat(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if result := world("idle-player", order).GetResult(); result != pb.WorldResult_WORLD_RESULT_WORLD_CHANGED {
+	if result := world("idle-player", order).GetResult(); result != pb.WorldResult_WORLD_RESULT_SEAT_LOST {
 		t.Fatalf("the expired world's order was not rejected: %v", result)
 	}
 }
@@ -869,7 +872,8 @@ func startCPPGameServer(t *testing.T, address string, extraEnv ...string) (strin
 	}
 	process := exec.CommandContext(t.Context(), binary)
 	process.Env = append(process.Environ(), "SLG_GAME_ADDR=127.0.0.1:0", "SLG_GAME_RPC_ADDR="+address,
-		"SLG_MYSQL_DSN=", "SLG_GAME_MYSQL_DSN=", "SLG_MYSQL_ADDRESS=", "SLG_WORLD_ID=", "SLG_WORLD_CHECKPOINT_SECONDS=30", "SLG_WORLD_RADIUS=2")
+		"SLG_MYSQL_DSN=", "SLG_GAME_MYSQL_DSN=", "SLG_MYSQL_ADDRESS=", "SLG_WORLD_ID=", "SLG_WORLD_CHECKPOINT_SECONDS=30",
+		"SLG_WORLD_RADIUS=2", "SLG_TEAM_ROOMS=0")
 	process.Env = append(process.Env, extraEnv...)
 	process.Stderr = os.Stderr
 	output, err := process.StdoutPipe()

@@ -31,6 +31,9 @@ var createWorldEvents string
 //go:embed game-server/slg_world_leases/0001.sql
 var createWorldLeases string
 
+//go:embed game-server/slg_world_memberships/0001.sql
+var createWorldMemberships string
+
 //go:embed game-server/slg_world_previous_snapshots/0001.sql
 var createPreviousWorldSnapshots string
 
@@ -40,7 +43,7 @@ var createWorldSnapshotChecksums string
 // Migrate 建立账号表和世界存储表，可对已有数据库重复执行。
 func Migrate(ctx context.Context, db *sql.DB) error {
 	for _, schema := range []string{createAccounts, createWorldSnapshots, createWorldOrders, createWorldStreams,
-		createWorldEvents, createWorldLeases, createPreviousWorldSnapshots, createWorldSnapshotChecksums} {
+		createWorldEvents, createWorldLeases, createWorldMemberships, createPreviousWorldSnapshots, createWorldSnapshotChecksums} {
 		if _, err := db.ExecContext(ctx, schema); err != nil {
 			return err
 		}

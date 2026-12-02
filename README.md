@@ -53,7 +53,8 @@ sh scripts/dev.sh status
 | `SLG_MYSQL_DSN` | 登录服务必填 | MySQL 连接串，其中数据库需提前创建 |
 | `SLG_GAME_MYSQL_DSN` | 使用 `SLG_MYSQL_DSN` | 可选，游戏服专用 TCP DSN。若指向独立数据库，先对该库执行迁移 |
 | `SLG_MYSQL_ADDRESS` | 空 | 直接运行进程时可覆盖 MySQL TCP 地址，沿用连接串中的凭据和数据库 |
-| `SLG_WORLD_ID` | `frontier` | 同一数据库内的地图存档 ID，长度最多 64 字节。每个 ID 由一个游戏服进程写入 |
+| `SLG_WORLD_ID` | `frontier` | 房间组和双人房的存档 ID，最多 64 字节。联盟房使用按房间组和房间名派生的独立二进制键 |
+| `SLG_TEAM_ROOMS` | `2` | 配置的四人联盟房数量，范围为 0 至 4。双人房始终配置 |
 | `SLG_WORLD_RADIUS` | `2` | 六边形地图半径，支持 2 到 7。扩图保留已有地块 ID。半径大于 2 时需要新版网关和 Unity |
 | `SLG_WORLD_HOLD_SECONDS` | `30` | 连续守住白石渡所需的秒数，范围为 1 到 86400。修改后从下一次开始计时起生效 |
 | `SLG_WORLD_CHECKPOINT_SECONDS` | `30` | 有未覆盖的事件时生成后台快照的间隔。累计 128 个事件可提前触发 |
@@ -90,7 +91,7 @@ sh scripts/dev.sh up
 
 启动脚本会应用 [MySQL 迁移](database/README.md)。玩家可在 Unity 登录页用 **注册账号** 创建账号。填写 `SLG_DEMO_PASSWORD` 时，启动脚本也可以创建 `SLG_DEMO_ACCOUNT` 指定的联调账号，默认为 `demo`。修改 HTTP 端口后，在 Unity 登录场景填写新的网关地址。
 
-启动脚本通过网关的 `/readyz` 检查登录服、MySQL、Redis 票据读写、Orbit 游戏连接和世界事件流的写入状态。全部可用时返回 `204`。`/v1/game/health` 返回游戏服的存活状态。联调结束后可执行 `down` 停止并删除 SLG 容器，MySQL 中的世界快照和后续事件以 `SLG_WORLD_ID` 保留。
+启动脚本通过网关的 `/readyz` 检查登录服、MySQL、Redis 票据读写、Orbit 游戏连接和世界事件流的写入状态。全部可用时返回 `204`，游戏服至少有一个可用房间即可通过世界检查。单个房间启动失败或丢失存档租约时，大厅将其标为不可用，已提交的席位由 MySQL 保留。该房间在游戏服重启时重新装载。`/v1/game/health` 返回游戏服的存活状态。联调结束后可执行 `down` 停止并删除 SLG 容器，MySQL 中的世界快照和后续事件以 `SLG_WORLD_ID` 保留。
 
 ```sh
 curl -i http://127.0.0.1:8080/readyz
@@ -101,6 +102,8 @@ sh scripts/dev.sh down
 登录服务通过 MySQL 校验密码并把一次性票据写入 Redis，通过 etcd 公布给网关。认证通过后，两个账号分别取得出生地。Unity 可直接创建第二个账号，也可用 `SLG_DEMO_ACCOUNT` 和 `SLG_DEMO_PASSWORD` 配置联调账号。占领中立地块后可以攻打相邻敌方领地。游戏服的 `WorldActor` 调用战斗规则并提交战果，双方看到同一份战报。
 
 两个席位都有玩家时，白石渡的占领方可以开始胜利倒计时。敌军抵达白石渡并开战会中断倒计时，交战结束后重新计算。倒计时到期由游戏服判定胜负，双方在原连接上确认再战后开启新局。升级现有部署时先更新网关，再更新游戏服和 Unity 客户端。
+
+四人房分为青松盟和赤岭盟，每盟两个席位。房间各自运行地图、指令和 MySQL 存档。玩家占领地块赚取粮草，建设农田提高产量，并在主城征兵。交战双方的盟友可从相邻友方领地派援军。同盟不能相互攻击，守住白石渡的联盟共同获胜。 [联盟房协议](docs/client-protocol.md)
 
 Go 进程通过 NumberMan1/log 把结构化 JSON 写到标准输出，日志用 `service` 标识进程。Podman 联调时可用 `podman logs <容器名>` 查看，容器分别为 `slg-dev-gateway`、`slg-dev-login-server` 和 `slg-dev-game-server`。
 

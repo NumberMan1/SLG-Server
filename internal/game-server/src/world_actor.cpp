@@ -1,5 +1,6 @@
 #include "world_actor.hpp"
 
+#include <algorithm>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -17,8 +18,9 @@ constexpr auto leaseSafetyMargin = std::chrono::milliseconds(100);
 }  // 匿名命名空间
 
 WorldActor::WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::seconds checkpointInterval, int radius,
-                       std::chrono::seconds objectiveHold, std::unique_ptr<WorldStore> store)
-    : world_(seatIdleTimeout, radius, objectiveHold), writerId_(world_.instance()), store_(std::move(store)), checkpointInterval_(checkpointInterval), queue_(64, {
+                       std::chrono::seconds objectiveHold, std::string teamRoom, std::unique_ptr<WorldStore> store)
+    : world_(seatIdleTimeout, radius, objectiveHold, std::move(teamRoom)), writerId_(world_.instance()),
+      store_(std::move(store)), checkpointInterval_(checkpointInterval), queue_(64, {
           .interval = std::chrono::milliseconds(50),
           .update = [this](auto) { advance(); },
           .on_error = [](std::exception_ptr error) {
@@ -72,9 +74,25 @@ WorldActor::WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::second
             throw std::runtime_error("game-server failed to start world storage workers");
         }
     }
+    publishOccupants(false);
     if (queue_.start() != orbit::QueueStartResult::started) {
         throw std::runtime_error("game-server failed to start world mailbox");
     }
+}
+
+void WorldActor::publishOccupants(bool pending) {
+    auto accounts = world_.occupants();
+    if (pending) {
+        for (const auto& account : committed_->occupants()) {
+            if (std::ranges::find(accounts, account) == accounts.end()) accounts.push_back(account);
+        }
+    }
+    occupants_.store(std::make_shared<const std::vector<std::string>>(std::move(accounts)));
+}
+
+bool WorldActor::occupies(std::string_view account) const {
+    const auto accounts = occupants_.load();
+    return std::ranges::find(*accounts, account) != accounts->end();
 }
 
 WorldActor::~WorldActor() {
@@ -84,6 +102,17 @@ WorldActor::~WorldActor() {
     checkpointer_.join();
     cleaner_.join();
     leaseWorker_.join();
+}
+
+bool WorldActor::hasLease() const {
+    if (!store_) return true;
+    auto until = leaseUntil_.load();
+    while (until != Clock::time_point{}) {
+        if (Clock::now() < until) return true;
+        // 房间一旦对外失租，仍在途的续租不得让它重新开放。
+        if (leaseUntil_.compare_exchange_strong(until, Clock::time_point{})) break;
+    }
+    return false;
 }
 
 void WorldActor::renewLease() {
@@ -99,9 +128,9 @@ void WorldActor::renewLease() {
     }
 }
 
-WorldActor::Reply WorldActor::update(std::string account, nlohmann::json body) {
+WorldActor::Reply WorldActor::update(std::string account, nlohmann::json body, std::shared_ptr<const void> joinPermit) {
     const auto deadline = Clock::now() + std::chrono::milliseconds(2500);
-    auto request = std::make_shared<Request>(Request{std::move(account), std::move(body), deadline, {}});
+    auto request = std::make_shared<Request>(Request{std::move(account), std::move(body), deadline, std::move(joinPermit), {}});
     auto response = request->reply.get_future();
     if (queue_.post([this, request] { receive(request); }) != orbit::QueuePostResult::accepted ||
         response.wait_until(deadline) != std::future_status::ready || !hasLease()) {
@@ -116,7 +145,9 @@ void WorldActor::receive(const std::shared_ptr<Request>& request) {
         return;
     }
     if (!store_) {
-        const auto result = world_.update(request->account, request->body);
+        const auto seats = world_.seats();
+        const auto result = world_.update(request->account, request->body, request->joinPermit != nullptr);
+        if (seats != world_.seats()) publishOccupants(false);
         request->reply.set_value(world_.read(request->account, request->body, result));
         world_.clearChanges();
         return;
@@ -132,7 +163,7 @@ void WorldActor::receive(const std::shared_ptr<Request>& request) {
             world_.touch(request->account);
             committed_->touch(request->account);
             request->reply.set_value(committed_->read(request->account, request->body));
-        } else if (!committed_->hasOpenSeat()) {
+        } else if (!World::requestsEntry(request->body) || !committed_->hasOpenSeat()) {
             request->reply.set_value(committed_->read(request->account, request->body));
         } else {
             request->reply.set_value(std::nullopt);
@@ -149,11 +180,17 @@ void WorldActor::receive(const std::shared_ptr<Request>& request) {
 
 void WorldActor::advance() {
     if (!store_) {
+        const auto seats = world_.seats();
         world_.tick();
+        if (seats != world_.seats()) publishOccupants(false);
         world_.clearChanges();
         return;
     }
-    if (fenced_ || !hasLease()) return;
+    if (fenced_ || !hasLease()) {
+        for (const auto& request : waiting_) request->reply.set_value(std::nullopt);
+        waiting_.clear();
+        return;
+    }
     const bool committed = !pending_ || finishWrite();
     if (fenced_ || !hasLease()) return;
     maybeCheckpoint();
@@ -173,7 +210,7 @@ void WorldActor::advance() {
             request->reply.set_value(std::nullopt);
             continue;
         }
-        const auto result = world_.update(request->account, request->body);
+        const auto result = world_.update(request->account, request->body, request->joinPermit != nullptr);
         if (world_.stateVersion() != committed_->stateVersion()) {
             record(request, result);
             return;
@@ -189,18 +226,30 @@ void WorldActor::advance() {
 
 void WorldActor::record(const std::shared_ptr<Request>& request, World::Result result) {
     const auto at = Clock::now();
-    WorldEvent event{world_.event(*committed_, at, writerId_), {}, {}};
+    WorldEvent event{.payload = world_.event(*committed_, at, writerId_)};
     if (auto order = world_.takeOrder()) event.orders.push_back(std::move(*order));
     const auto previous = committed_->seats(), current = world_.seats();
     for (std::size_t index = 0; index < previous.size(); ++index) {
         if (previous[index] != 0 && previous[index] != current[index]) event.retiredSeats.push_back(previous[index]);
     }
-    pending_.emplace(PendingWrite{std::make_shared<const WorldEvent>(std::move(event)), request, result, at, {}, {}});
+    const bool seatsChanged = previous != current;
+    if (seatsChanged) {
+        for (const auto& account : committed_->occupants()) {
+            if (!world_.hasPlayer(account)) event.releasedAccounts.push_back(account);
+        }
+        if (request && !committed_->hasPlayer(request->account) && world_.hasPlayer(request->account)) {
+            event.admittedAccount = request->account;
+        }
+        publishOccupants(true);
+    }
+    // 待提交的新席位已出现在只读名单中，房间入口可归还并发许可。
+    if (request) request->joinPermit.reset();
+    pending_.emplace(PendingWrite{std::make_shared<const WorldEvent>(std::move(event)), request, result, at, seatsChanged, {}, {}});
     submitWrite();
 }
 
 void WorldActor::submitWrite() {
-    auto task = std::make_shared<std::packaged_task<bool()>>(
+    auto task = std::make_shared<std::packaged_task<WorldStore::AppendResult()>>(
         [this, revision = savedRevision_, event = pending_->event] { return store_->append(revision, *event, writerId_); });
     auto completion = task->get_future();
     if (writer_.post([this, task] {
@@ -220,7 +269,18 @@ bool WorldActor::finishWrite() {
     }
     if (write.completion.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
     try {
-        if (!write.completion.get()) {
+        const auto result = write.completion.get();
+        if (!result.occupiedRoom.empty()) {
+            // 唯一归属拒绝的是入房请求，重试下一帧时从已提交的地图继续推进。
+            world_ = *committed_;
+            publishOccupants(false);
+            ready_ = true;
+            write.request->reply.set_value(nlohmann::json{{"result", static_cast<int>(World::Result::room_occupied_elsewhere)},
+                                                         {"active_room", result.occupiedRoom}});
+            pending_.reset();
+            return true;
+        }
+        if (!result.committed) {
             // 存档被其他进程推进时停止本进程的写入，旧版本不能覆盖新世界。
             fenced_ = true;
             ready_ = false;
@@ -241,6 +301,7 @@ bool WorldActor::finishWrite() {
     ++savedRevision_;
     savedAt_ = write.recordedAt;
     world_.publish(*committed_);
+    if (write.seatsChanged) publishOccupants(false);
     if (!write.event->retiredSeats.empty()) retiredOrdersBefore_ = committed_->stateVersion();
     ready_ = true;
     if (write.request) {

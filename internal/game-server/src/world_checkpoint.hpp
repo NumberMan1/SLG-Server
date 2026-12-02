@@ -22,6 +22,8 @@ struct WorldEvent {
     std::string payload;
     std::vector<SavedOrder> orders;
     std::vector<std::uint64_t> retiredSeats;
+    std::string admittedAccount;
+    std::vector<std::string> releasedAccounts;
 };
 
 }  // slg 命名空间

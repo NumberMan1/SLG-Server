@@ -3,6 +3,7 @@ package testcases
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ import (
 	pb "github.com/NumberMan1/slg-server/proto"
 )
 
-func recoveryDatabase(t *testing.T) (*sql.DB, string, string) {
+func recoveryDatabase(t *testing.T, rooms ...string) (*sql.DB, string, string) {
 	t.Helper()
 	dsn := os.Getenv("SLG_TEST_MYSQL_DSN")
 	if dsn == "" {
@@ -42,19 +43,38 @@ func recoveryDatabase(t *testing.T) (*sql.DB, string, string) {
 		t.Fatal(err)
 	}
 	worldID := "recovery-" + rand.Text()
+	var keys []string
+	for _, room := range rooms {
+		keys = append(keys, allianceWorldKey(worldID, room))
+	}
+	cleanupRecoveryWorlds(t, db, worldID, keys...)
+	return db, dsn, worldID
+}
+
+func allianceWorldKey(id, room string) string {
+	digest := sha256.Sum256([]byte(id + ":" + room))
+	return "\x00" + string(digest[:])
+}
+
+func cleanupRecoveryWorlds(t *testing.T, db *sql.DB, pool string, keys ...string) {
+	t.Helper()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
+		if _, err := db.ExecContext(ctx, "DELETE FROM slg_world_memberships WHERE pool_id = ?", pool); err != nil {
+			t.Error(err)
+		}
 		for _, statement := range []string{"DELETE FROM slg_world_orders WHERE world_id = ?", "DELETE FROM slg_world_events WHERE world_id = ?",
 			"DELETE FROM slg_world_streams WHERE world_id = ?", "DELETE FROM slg_world_snapshots WHERE world_id = ?",
 			"DELETE FROM slg_world_previous_snapshots WHERE world_id = ?", "DELETE FROM slg_world_snapshot_checksums WHERE world_id = ?",
 			"DELETE FROM slg_world_leases WHERE world_id = ?"} {
-			if _, err := db.ExecContext(ctx, statement, worldID); err != nil {
-				t.Error(err)
+			for _, key := range append([]string{pool}, keys...) {
+				if _, err := db.ExecContext(ctx, statement, key); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	})
-	return db, dsn, worldID
 }
 
 func TestWorldRecoversObjectiveAndRematchWithMySQL(t *testing.T) {
@@ -128,14 +148,23 @@ func TestWorldRecoversObjectiveAndRematchWithMySQL(t *testing.T) {
 	}
 	finished := wait(func(s *pb.WorldSnapshot) bool { return s.GetMatch().GetWinner() == 2 })
 	vote := &pb.WorldRequest{KnownInstance: finished.GetInstance(), Rematch: true}
-	send(west, vote)
+	send(east, vote)
 	stop()
 	world, stop = start()
 	before := read(east)
-	if votes := before.GetMatch().GetReadyPlayers(); before.GetMatch().GetWinner() != 2 || len(votes) != 1 || votes[0] != 1 {
+	if votes := before.GetMatch().GetReadyPlayers(); before.GetMatch().GetWinner() != 2 || len(votes) != 1 || votes[0] != 2 {
 		t.Fatalf("restart lost the result or first rematch vote: %v", before.GetMatch())
 	}
-	next := send(east, vote)
+	if reply := world(east, &pb.WorldRequest{LeaveSeat: before.GetYourSeat()}); !reply.GetLeftRoom() {
+		t.Fatalf("winner could not leave the finished round: %v", reply)
+	}
+	stop()
+	world, stop = start()
+	settled := read(west)
+	if match := settled.GetMatch(); match.GetId() != finished.GetMatch().GetId() || match.GetWinner() != 2 || len(match.GetReadyPlayers()) != 0 {
+		t.Fatalf("the remaining player lost the settled result after departure and restart: %v", match)
+	}
+	next := send(west, &pb.WorldRequest{KnownInstance: settled.GetInstance(), Rematch: true})
 	stop()
 	world, _ = start()
 	if restored := read(west); restored.GetInstance() != next.GetInstance() || restored.GetMatch().GetNumber() != 2 ||
@@ -869,7 +898,7 @@ func TestWorldLeasePreventsTwoServingInstancesWithMySQL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	duplicate := exec.CommandContext(ctx, os.Getenv("SLG_TEST_GAME_SERVER"))
-	duplicate.Env = append(duplicate.Environ(), "SLG_GAME_ADDR=127.0.0.1:0", "SLG_GAME_RPC_ADDR=127.0.0.1:0", "SLG_MYSQL_ADDRESS=")
+	duplicate.Env = append(duplicate.Environ(), "SLG_GAME_ADDR=127.0.0.1:0", "SLG_GAME_RPC_ADDR=127.0.0.1:0", "SLG_MYSQL_ADDRESS=", "SLG_TEAM_ROOMS=0")
 	duplicate.Env = append(duplicate.Env, args...)
 	output, err := duplicate.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "world already has an active writer") {

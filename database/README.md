@@ -10,6 +10,8 @@
 
 [`game-server/slg_world_leases/0001.sql`](game-server/slg_world_leases/0001.sql) 保存世界当前的写入者和到期时间。同一个世界的游戏服需要先取得租约再开放服务。
 
+[`game-server/slg_world_memberships/0001.sql`](game-server/slg_world_memberships/0001.sql) 对同一房间组内的账号约束唯一席位归属。入房或释放席位与对应世界事件在同一事务提交。
+
 [`game-server/slg_world_snapshot_checksums/0001.sql`](game-server/slg_world_snapshot_checksums/0001.sql) 保存快照写入时的 SHA-256 校验和。旧快照内容通过校验后才能成为新的回退点。
 
 [`game-server/slg_world_orders/0001.sql`](game-server/slg_world_orders/0001.sql) 建立指令去重表。游戏服在追加变更事件的同一事务内写入成功指令，按地图和席位版本保留记录。已有快照在首次启动时作为事件流起点，旧存档内嵌的指令同时迁入去重表。

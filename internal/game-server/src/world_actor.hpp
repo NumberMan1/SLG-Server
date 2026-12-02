@@ -15,14 +15,17 @@ namespace slg {
 class WorldActor {
 public:
     WorldActor(std::chrono::seconds seatIdleTimeout, std::chrono::seconds checkpointInterval, int radius,
-               std::chrono::seconds objectiveHold, std::unique_ptr<WorldStore> store);
+               std::chrono::seconds objectiveHold, std::string teamRoom, std::unique_ptr<WorldStore> store);
     ~WorldActor();
 
     // 事件提交后回执。等待超时的写入仍可提交，客户端须沿用原指令 ID 重试。
-    std::optional<nlohmann::json> update(std::string account, nlohmann::json request);
+    std::optional<nlohmann::json> update(std::string account, nlohmann::json request,
+                                         std::shared_ptr<const void> joinPermit);
     bool ready() const { return ready_.load() && hasLease(); }
-    // 失租后的进程需要退出，重启后从已提交世界重新取得租约。
+    // 失租的房间停止服务，其他房间继续使用各自持有的租约。
     bool leaseLost() const { return !hasLease(); }
+    // 并发入口还会看到待提交的入房；待提交的离房在提交前继续占位。
+    bool occupies(std::string_view account) const;
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -31,6 +34,7 @@ private:
         std::string account;
         nlohmann::json body;
         Clock::time_point deadline;
+        std::shared_ptr<const void> joinPermit;
         std::promise<Reply> reply;
     };
     struct PendingWrite {
@@ -38,7 +42,8 @@ private:
         std::shared_ptr<Request> request;
         World::Result result;
         Clock::time_point recordedAt;
-        std::future<bool> completion;
+        bool seatsChanged;
+        std::future<WorldStore::AppendResult> completion;
         Clock::time_point retryAt{};
     };
     struct Cleanup {
@@ -47,13 +52,14 @@ private:
         std::future<bool> result;
     };
 
-    bool hasLease() const { return !store_ || Clock::now() < leaseUntil_.load(); }
+    bool hasLease() const;
     void renewLease();
     void receive(const std::shared_ptr<Request>& request);
     void advance();
     bool finishWrite();
     void record(const std::shared_ptr<Request>& request = {}, World::Result result = World::Result::ok);
     void submitWrite();
+    void publishOccupants(bool pending);
     void maybeCheckpoint();
     void maybeClean(Cleanup& cleanup, std::uint64_t target, const char* label, std::function<bool(std::uint64_t)> prune);
 
@@ -74,7 +80,8 @@ private:
     std::optional<PendingWrite> pending_;
     std::deque<std::shared_ptr<Request>> waiting_;
     std::atomic<bool> ready_{true};
-    std::atomic<Clock::time_point> leaseUntil_{};
+    mutable std::atomic<Clock::time_point> leaseUntil_{};
+    std::atomic<std::shared_ptr<const std::vector<std::string>>> occupants_;
     bool fenced_ = false;
     orbit::SerialQueue queue_;
     orbit::SerialQueue writer_;

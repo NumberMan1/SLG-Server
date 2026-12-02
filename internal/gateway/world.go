@@ -21,7 +21,7 @@ const (
 	worldClientKey  = "slg.world-client"
 	maxWorldPayload = 32768
 	// 与 C++ 游戏服的 max_pending_per_connection 一致，在网关限制待处理请求。
-	maxWorldPending = 8
+	maxWorldPending = 32
 	worldRequestID  = uint16(pb.WorldMessageId_WORLD_MESSAGE_ID_REQUEST)
 	worldReplyID    = uint16(pb.WorldMessageId_WORLD_MESSAGE_ID_REPLY)
 	// 仅用于探活，与 C++ 游戏服的内网探活帧一致。
@@ -100,7 +100,7 @@ func (s *Sessions) WorldHandler(upstream *socket.Connector) socket.Handler {
 		}
 		var payload []byte
 		var err error
-		if request.GetOrder() != nil || request.GetRematch() {
+		if request.GetOrder() != nil || request.GetRematch() || request.GetLeaveSeat() != 0 {
 			select {
 			case writes <- struct{}{}:
 				defer func() { <-writes }()

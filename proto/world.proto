@@ -25,6 +25,20 @@ enum WorldResult {
   WORLD_RESULT_BATTLE_CAPACITY = 10;
   WORLD_RESULT_BATTLE_CLOSED = 11;
   WORLD_RESULT_MATCH_FINISHED = 12;
+  WORLD_RESULT_ROOM_NOT_FOUND = 13;
+  WORLD_RESULT_ALLIANCE_FULL = 14;
+  WORLD_RESULT_INSUFFICIENT_GRAIN = 15;
+  WORLD_RESULT_BARRACKS_FULL = 16;
+  WORLD_RESULT_LEAVE_BLOCKED = 17;
+  WORLD_RESULT_ROOM_OCCUPIED_ELSEWHERE = 18;
+  WORLD_RESULT_ROOM_UNAVAILABLE = 19;
+  WORLD_RESULT_SEAT_LOST = 20;
+}
+
+enum EconomyAction {
+  ECONOMY_ACTION_UNSPECIFIED = 0;
+  ECONOMY_ACTION_RECRUIT = 1;
+  ECONOMY_ACTION_BUILD_FARM = 2;
 }
 
 enum TroopType {
@@ -56,9 +70,11 @@ message MarchOrder {
   uint64 retreat_battle_id = 7;
   // 新出征可选军种。增援和撤出沿用所选战斗的编制。
   TroopType troop_type = 8;
+  // 经营指令沿用指令 ID。征兵指向自己的主城，农田建于己方非主城地块。
+  EconomyAction economy_action = 9;
 }
 
-// 不携带行军指令时只读取世界状态。
+// 首次入房省略 known_instance，已有席位的轮询携带当前实例。
 message WorldRequest {
   string known_instance = 1;
   uint64 known_revision = 2;
@@ -71,6 +87,31 @@ message WorldRequest {
   optional uint64 known_tile_revision = 6;
   // 结算后确认再战。只作用于 known_instance 指定的旧对局，可重复提交。
   bool rematch = 7;
+  string room = 8;
+  uint32 alliance = 9;
+  bool list_rooms = 10;
+  // 主动离房只释放指定席位，连接断开仍遵循离线宽限期。
+  uint64 leave_seat = 11;
+}
+
+message WorldRoom {
+  string id = 1;
+  uint32 capacity = 2;
+  bool unavailable = 3;
+}
+
+message WorldPlayer {
+  uint32 id = 1;
+  string account = 2;
+  uint32 alliance = 3;
+}
+
+message WorldEconomy {
+  uint32 grain = 1;
+  uint32 income = 2;
+  uint32 recruit_cost = 3;
+  uint32 recruit_troops = 4;
+  uint32 farm_cost = 5;
 }
 
 // 网关从已认证会话填入账号，再把请求转发给游戏服。
@@ -88,6 +129,7 @@ message WorldTile {
   uint32 garrison = 6;
   TroopType garrison_type = 7;
   BattlefieldTerrain terrain = 8;
+  bool farm = 9;
 }
 
 message WorldMarch {
@@ -120,6 +162,7 @@ message WorldBattle {
   uint32 last_attacker_losses = 16;
   uint32 last_defender_losses = 17;
   uint32 rule_version = 18;
+  repeated uint32 allies = 19;
 }
 
 message WorldBattleReport {
@@ -143,6 +186,7 @@ message WorldBattleReport {
   TroopType defender_type = 18;
   BattlefieldTerrain terrain = 19;
   uint32 exchanges = 20;
+  repeated uint32 allies = 21;
 }
 
 message WorldMatch {
@@ -156,6 +200,7 @@ message WorldMatch {
   bool both_players_present = 8;
   // 同一局内回收席位会更新世界实例，局标识仍保持稳定。
   string id = 9;
+  uint32 winning_alliance = 10;
 }
 
 message WorldSnapshot {
@@ -173,6 +218,9 @@ message WorldSnapshot {
   WorldMatch match = 11;
   // 玩家席位的版本。离线超时后重新入场会得到新版本。
   uint64 your_seat = 12;
+  string room = 13;
+  repeated WorldPlayer players = 14;
+  uint32 your_alliance = 15;
 }
 
 message WorldReply {
@@ -183,4 +231,8 @@ message WorldReply {
   // 私有兵力独立更新，即使公共地图版本不变也会返回。
   optional uint32 available_troops = 4;
   repeated WorldBattleReport battle_reports = 5;
+  WorldEconomy economy = 6;
+  repeated WorldRoom rooms = 7;
+  string active_room = 8;
+  bool left_room = 9;
 }

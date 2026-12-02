@@ -16,6 +16,11 @@ namespace {
 using Json = nlohmann::json;
 constexpr std::uint32_t defaultMarchTroops = 40;
 constexpr unsigned int reinforcementsPerSecond = 5;
+constexpr std::uint32_t grainUnit = 1000;
+constexpr std::uint32_t grainCap = 500 * grainUnit;
+constexpr std::uint32_t recruitCost = 30;
+constexpr std::uint32_t recruitTroops = 20;
+constexpr std::uint32_t farmCost = 45;
 constexpr unsigned int battleRounds = 3;
 constexpr auto roundDuration = std::chrono::seconds(6);
 constexpr auto combatInterval = std::chrono::seconds(1);
@@ -70,9 +75,10 @@ battle::Terrain World::Tile::terrain() const {
     return battle::Terrain::plains;
 }
 
-World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold)
+World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom)
     : instance_(instanceId()), matchId_(instance_), syncRevisionOffset_(syncRevisionOffset(instance_)), seatIdleTimeout_(seatIdleTimeout),
-      radius_(radius), objectiveHold_(objectiveHold) {
+      radius_(radius), objectiveHold_(objectiveHold), teamRoom_(std::move(teamRoom)),
+      rematchReady_(teamRoom_.empty() ? 2 : maxPlayers), players_(rematchReady_.size()) {
     if (radius < 2 || radius > 7) throw std::invalid_argument("SLG_WORLD_RADIUS must be between 2 and 7");
     if (objectiveHold_ <= std::chrono::seconds::zero() || objectiveHold_ > std::chrono::hours(24)) {
         throw std::invalid_argument("SLG_WORLD_HOLD_SECONDS must be between 1 and 86400");
@@ -85,6 +91,7 @@ World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seco
                 if (distance > ring || (ring > 2 && distance < ring)) continue;
                 Tile tile{static_cast<int>(tiles_.size()) + 1, q, r};
                 if (r == 0 && (q == -2 || q == 2)) tile.home = q == -2 ? 1 : 2;
+                if (!teamRoom_.empty() && q == 0 && std::abs(r) == 2) tile.home = r == -2 ? 3 : 4;
                 if (q == 0 && r == 0) objectiveTile_ = tile.id;
                 tiles_.push_back(tile);
             }
@@ -93,28 +100,41 @@ World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seco
 }
 
 bool World::isMutation(const Json& request) {
-    return request.contains("order") || request.contains("rematch");
+    return request.contains("order") || request.contains("rematch") || request.contains("leave_seat");
 }
 
-World::Result World::update(const std::string& account, const Json& request) {
+bool World::requestsEntry(const Json& request) {
+    const auto instance = request.find("known_instance");
+    return !isMutation(request) && (instance == request.end() || *instance == "");
+}
+
+World::Result World::update(const std::string& account, const Json& request, bool mayJoin) {
     const auto now = Clock::now();
     step(now);
     const auto order = request.find("order");
     const auto rematch = request.find("rematch");
+    const auto leave = request.find("leave_seat");
     const auto known = request.find("known_instance");
     const bool sameInstance = known != request.end() && *known == instance_;
+    const auto requestedAlliance = request.value("alliance", 0u);
     auto index = findPlayer(account);
-    if (index < 0 && !isMutation(request)) {
-        index = join(account, now);
+    if (leave != request.end()) {
+        const auto seat = knownRevision(*leave);
+        if (seat == 0 || order != request.end() || rematch != request.end()) return Result::invalid_order;
+        return leaveRoom(index, seat, now);
     }
-    if (index >= 0) {
-        players_[index].lastSeen = now;
+    if (index < 0) {
+        if (!requestsEntry(request)) return known != request.end() && *known != "" ? Result::seat_lost : Result::invalid_order;
+        // 结算名单由原参战席位决定。读请求不得把旁观者加入已经判定胜负的对局。
+        if (winner_ != 0) return Result::match_finished;
+        if (!mayJoin) return Result::world_changed;
+        index = join(account, now, requestedAlliance);
+        if (index < 0) return requestedAlliance != 0 && hasOpenSeat() ? Result::alliance_full : Result::full;
     }
+    players_[index].lastSeen = now;
 
     Result result = Result::ok;
-    if (index < 0) {
-        result = !isMutation(request) ? Result::full : sameInstance ? Result::invalid_order : Result::world_changed;
-    } else if (rematch != request.end()) {
+    if (rematch != request.end()) {
         if (!sameInstance) result = Result::world_changed;
         else if (*rematch != true || order != request.end()) result = Result::invalid_order;
         else result = confirmRematch(index, now);
@@ -128,7 +148,9 @@ World::Result World::update(const std::string& account, const Json& request) {
 
 Json World::read(const std::string& account, const Json& request, std::optional<Result> result) const {
     const auto index = findPlayer(account);
-    return reply(index, result.value_or(index >= 0 ? Result::ok : Result::full), request, Clock::now());
+    return reply(index, result.value_or(index >= 0 ? Result::ok : !requestsEntry(request) ? Result::seat_lost :
+                 winner_ != 0 ? Result::match_finished : Result::full),
+                 request, Clock::now());
 }
 
 bool World::hasPlayer(const std::string& account) const { return findPlayer(account) >= 0; }
@@ -143,7 +165,9 @@ void World::touch(const std::string& account) {
 Json World::reply(int index, Result result, const Json& request, Clock::time_point now) const {
     const auto unixMs = unixMilliseconds();
     Json reply{{"result", static_cast<int>(result)}, {"server_time_ms", unixMs}};
+    if (result == Result::ok && request.contains("leave_seat")) reply["left_room"] = true;
     if (index >= 0) {
+        if (!teamRoom_.empty()) reply["economy"] = economySnapshot(index + 1, now);
         const bool sameInstance = request.contains("known_instance") && request["known_instance"] == instance_;
         const auto battleCursor = request.find("known_battle_id");
         const auto reportCursor = request.find("known_report_id");
@@ -200,18 +224,36 @@ int World::findPlayer(const std::string& account) const {
     return -1;
 }
 
-int World::join(const std::string& account, Clock::time_point now) {
-    const int index = findPlayer("");
-    if (index < 0) {
-        return -1;
+int World::alliance(int player) const {
+    return player == 0 ? 0 : (player - 1) % 2 + 1;
+}
+
+bool World::allied(int first, int second) const {
+    return first != 0 && second != 0 && alliance(first) == alliance(second);
+}
+
+bool World::hasOpposition() const {
+    std::array<bool, 2> populated{};
+    for (std::size_t index = 0; index < players_.size(); ++index) {
+        if (!players_[index].account.empty()) populated[alliance(static_cast<int>(index) + 1) - 1] = true;
     }
+    return populated[0] && populated[1];
+}
+
+int World::join(const std::string& account, Clock::time_point now, std::uint32_t side) {
+    int index = 0;
+    for (; index < static_cast<int>(players_.size()); ++index) {
+        if (players_[index].account.empty() && (side == 0 || side == static_cast<unsigned>(alliance(index + 1)))) break;
+    }
+    if (index == static_cast<int>(players_.size())) return -1;
     players_[index].account = account;
     players_[index].seat = nextRevision_;
     players_[index].orders = std::make_shared<OrderHistory>();
     players_[index].lastReinforcement = now;
+    players_[index].grainSince = logicalTime(now);
     for (auto& tile : tiles_) {
         if (tile.home == index + 1) {
-            setTileState(tile, index + 1, tile.garrison);
+            setTileState(tile, index + 1, tile.garrison, now);
             break;
         }
     }
@@ -220,6 +262,7 @@ int World::join(const std::string& account, Clock::time_point now) {
 }
 
 World::Result World::placeOrder(int index, const Json& order, Clock::time_point now, bool sameInstance) {
+    if (order.contains("economy_action")) return economyOrder(index, order, now, sameInstance);
     const auto rejected = sameInstance ? Result::invalid_order : Result::world_changed;
     if (!order.is_object() || !order.contains("command_id") || !order["command_id"].is_string() ||
         !order.contains("target_tile_id") || !order["target_tile_id"].is_number_unsigned()) {
@@ -253,7 +296,7 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
         kind > static_cast<std::uint32_t>(battle::TroopType::cavalry) || (kind != 0 && !continuousBattle)) {
         return rejected;
     }
-    const auto mode = continuousBattle ? CombatMode::continuous : roundBattle ? CombatMode::rounds : CombatMode::instant;
+    const auto mode = continuousBattle ? OrderMode::continuous : roundBattle ? OrderMode::rounds : OrderMode::instant;
     const PlacedOrder placed{static_cast<int>(targetId), static_cast<std::uint32_t>(count), mode, reinforcement, withdrawing,
                              static_cast<battle::TroopType>(kind)};
 
@@ -275,15 +318,21 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
         if (found == engagements_.end()) return Result::reinforcement_closed;
         const auto& engagement = found->second;
         const auto& task = engagement.task;
-        const bool attacker = task.attacker == index + 1;
-        if (task.target != target.id || (!attacker && task.defender != index + 1) || !engagement.acceptsReinforcement())
+        const bool attacker = allied(task.attacker, index + 1);
+        if (task.target != target.id || (!attacker && !allied(task.defender, index + 1)) || !engagement.acceptsReinforcement())
             return Result::reinforcement_closed;
-        const auto occupied = attacker ? task.request.attackerTroops + engagement.attackerWaiting :
-                                         task.request.defenderTroops + engagement.defenderWaiting;
+        auto occupied = attacker ? task.request.attackerTroops + engagement.attackerWaiting :
+                                   task.request.defenderTroops + engagement.defenderWaiting;
+        for (std::size_t other = 0; other < players_.size(); ++other) {
+            const auto& march = players_[other].marching;
+            if (march && march->reinforcement == reinforcement && allied(index + 1, static_cast<int>(other) + 1)) {
+                occupied += march->troops;
+            }
+        }
         if (occupied + count > battle::maximumBattleTroops) return Result::battle_capacity;
         marchingType = attacker ? task.request.attackerType : task.request.defenderType;
     } else {
-        if (target.owner == index + 1 || target.home != 0) return Result::invalid_target;
+        if (allied(target.owner, index + 1) || target.home != 0) return Result::invalid_target;
         for (const auto& [_, engagement] : engagements_) {
             if (engagement.task.attacker == index + 1) return Result::already_marching;
             if (engagement.task.target == target.id) return Result::reserved;
@@ -298,7 +347,8 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
     if (count > reservesAt(player, now)) return Result::insufficient_troops;
     for (const auto& source : tiles_) {
         const int q = source.q - target.q, r = source.r - target.r;
-        if (source.owner == index + 1 && std::max({std::abs(q), std::abs(r), std::abs(q + r)}) == 1) {
+        const bool accessible = source.owner == index + 1 || (reinforcement != 0 && allied(source.owner, index + 1));
+        if (accessible && std::max({std::abs(q), std::abs(r), std::abs(q + r)}) == 1) {
             rememberOrder(player, id, placed);
             settleReserves(player, now);
             const bool replenishing = player.reserves < battle::maximumTroops;
@@ -340,9 +390,86 @@ void World::rememberOrder(Player& player, const std::string& id, const PlacedOrd
     newOrder_ = savedOrder(player.seat, id, order);
 }
 
-void World::setTileState(Tile& tile, int owner, std::uint32_t garrison, battle::TroopType type) {
+World::Result World::economyOrder(int index, const Json& order, Clock::time_point now, bool sameInstance) {
+    const auto rejected = sameInstance ? Result::invalid_order : Result::world_changed;
+    const auto action = order.value("economy_action", 0u);
+    const auto id = order.value("command_id", std::string{});
+    const auto target = order.value("target_tile_id", 0u);
+    if (teamRoom_.empty() || id.empty() || id.size() > 64 || target == 0 || target > tiles_.size() ||
+        (action != 1 && action != 2) || order.contains("troops") || order.contains("troop_type") ||
+        order.contains("round_battle") || order.contains("continuous_battle") ||
+        order.contains("reinforce_battle_id") || order.contains("retreat_battle_id")) return rejected;
+    const bool recruit = action == 1;
+    const PlacedOrder placed{static_cast<int>(target), 0, recruit ? OrderMode::recruit : OrderMode::buildFarm, 0, 0};
+    auto& player = players_[index];
+    if (const auto prior = player.orders->find(id); prior != player.orders->end()) {
+        return prior->second == placed ? Result::ok : rejected;
+    }
+    if (!sameInstance) return Result::world_changed;
+    if (winner_ != 0) return Result::match_finished;
+    auto& tile = tiles_[target - 1];
+    if (tile.owner != index + 1 || (recruit ? tile.home != index + 1 : tile.home != 0 || tile.farm)) {
+        return Result::invalid_target;
+    }
+    if (recruit && player.reserves + recruitTroops > battle::maximumTroops) return Result::barracks_full;
+    if (!recruit && (std::ranges::any_of(engagements_, [target](const auto& entry) { return entry.second.task.target == target; }) ||
+        std::ranges::any_of(players_, [target](const Player& side) { return side.marching && side.marching->target == target; }))) {
+        return Result::reserved;
+    }
+    // 先按旧地块产量结算粮草，再扣费与修改资源产出。指令回执和资源变更共用同一事件。
+    const auto price = (recruit ? recruitCost : farmCost) * grainUnit;
+    const auto balance = grainAt(player, grainIncome(index + 1), now);
+    if (balance < price) return Result::insufficient_grain;
+    player.grain = balance - price;
+    player.grainSince = logicalTime(now);
+    if (recruit) player.reserves += recruitTroops;
+    else {
+        tile.farm = true;
+        changedTiles_.insert(tile.id);
+        tileRevision_ = nextRevision_;
+    }
+    rememberOrder(player, id, placed);
+    revision_ = nextRevision_++;
+    return Result::ok;
+}
+
+std::uint32_t World::grainIncome(int player) const {
+    std::uint32_t income = 0;
+    for (const auto& tile : tiles_) {
+        if (tile.owner == player) income += tile.home != 0 ? 2 : tile.farm ? 3 : 1;
+    }
+    return income;
+}
+
+std::uint32_t World::grainAt(const Player& state, std::uint32_t income, Clock::time_point now) const {
+    if (winner_ != 0 || state.grain >= grainCap) return state.grain;
+    const auto elapsed = std::clamp<std::int64_t>((logicalTime(now) - state.grainSince) / 1'000'000, 0, grainCap);
+    return std::min<std::uint32_t>(grainCap, state.grain + static_cast<std::uint32_t>(elapsed * income));
+}
+
+void World::settleGrain(int player, Clock::time_point now) {
+    if (teamRoom_.empty() || player == 0 || players_[player - 1].account.empty()) return;
+    auto& state = players_[player - 1];
+    state.grain = grainAt(state, grainIncome(player), now);
+    state.grainSince = logicalTime(now);
+}
+
+Json World::economySnapshot(int player, Clock::time_point now) const {
+    const auto income = winner_ == 0 ? grainIncome(player) : 0;
+    return {{"grain", grainAt(players_[player - 1], income, now) / grainUnit}, {"income", income},
+            {"recruit_cost", recruitCost}, {"recruit_troops", recruitTroops}, {"farm_cost", farmCost}};
+}
+
+void World::setTileState(Tile& tile, int owner, std::uint32_t garrison, std::optional<Clock::time_point> now, battle::TroopType type) {
     if (garrison == 0) type = battle::TroopType::militia;
     if (tile.owner == owner && tile.garrison == garrison && tile.garrisonType == type) return;
+    if (tile.owner != owner) {
+        if (now) {
+            settleGrain(tile.owner, *now);
+            settleGrain(owner, *now);
+        }
+        tile.farm = false;
+    }
     tile.owner = owner;
     tile.garrison = garrison;
     tile.garrisonType = type;
@@ -352,41 +479,56 @@ void World::setTileState(Tile& tile, int owner, std::uint32_t garrison, battle::
 
 std::optional<SavedOrder> World::takeOrder() { return std::exchange(newOrder_, std::nullopt); }
 
-std::array<std::uint64_t, 2> World::seats() const { return {players_[0].seat, players_[1].seat}; }
+std::array<std::uint64_t, World::maxPlayers> World::seats() const {
+    std::array<std::uint64_t, maxPlayers> result{};
+    std::ranges::transform(players_, result.begin(), &Player::seat);
+    return result;
+}
 
-std::uint32_t World::reservesAt(const Player& player, Clock::time_point now) {
-    if (player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return player.reserves;
+std::vector<std::string> World::occupants() const {
+    std::vector<std::string> accounts;
+    for (const auto& player : players_) if (!player.account.empty()) accounts.push_back(player.account);
+    return accounts;
+}
+
+std::uint32_t World::reservesAt(const Player& player, Clock::time_point now) const {
+    if (!teamRoom_.empty() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return player.reserves;
     const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - player.lastReinforcement).count();
     const auto added = std::min<std::int64_t>(battle::maximumTroops - player.reserves, elapsed * reinforcementsPerSecond);
     return player.reserves + static_cast<std::uint32_t>(added);
 }
 
-void World::settleReserves(Player& player, Clock::time_point now) {
-    if (player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return;
+void World::settleReserves(Player& player, Clock::time_point now) const {
+    if (!teamRoom_.empty() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return;
     player.reserves = reservesAt(player, now);
     player.lastReinforcement += std::chrono::duration_cast<std::chrono::seconds>(now - player.lastReinforcement);
 }
 
-void World::returnTroops(Player& player, std::uint32_t troops, Clock::time_point now) {
+void World::returnTroops(Player& player, std::uint32_t troops, Clock::time_point now) const {
     settleReserves(player, now);
     player.reserves += troops;
 }
 
 bool World::recordReplenishmentSince(Clock::time_point saved, Clock::time_point now) {
     if (winner_ != 0) return false;
-    const auto changed = std::ranges::any_of(players_, [saved, now](const Player& player) {
-        return !player.account.empty() && reservesAt(player, saved) != reservesAt(player, now);
-    });
-    if (changed) ++nextRevision_;
-    return changed;
+    for (int index = 0; index < static_cast<int>(players_.size()); ++index) {
+        const auto& player = players_[index];
+        if (player.account.empty()) continue;
+        const auto income = teamRoom_.empty() ? 0 : grainIncome(index + 1);
+        const bool changed = teamRoom_.empty() ? reservesAt(player, saved) != reservesAt(player, now) :
+            grainAt(player, income, saved) / grainUnit != grainAt(player, income, now) / grainUnit;
+        if (changed) { ++nextRevision_; return true; }
+    }
+    return false;
 }
 
-void World::expireSeats(Clock::time_point now) {
+std::array<bool, World::maxPlayers> World::fightingSeats() const {
     // 敌对行军被受理后，双方席位保留到战斗结束，避免离线使驻军提前消失。
-    std::array<bool, 2> fighting{};
+    std::array<bool, maxPlayers> fighting{};
     for (const auto& [_, engagement] : engagements_) {
         fighting[engagement.task.attacker - 1] = true;
         fighting[engagement.task.defender - 1] = true;
+        for (const int ally : engagement.allies) fighting[ally - 1] = true;
     }
     for (int index = 0; index < static_cast<int>(players_.size()); ++index) {
         if (const auto& march = players_[index].marching) {
@@ -397,6 +539,32 @@ void World::expireSeats(Clock::time_point now) {
             }
         }
     }
+    return fighting;
+}
+
+void World::retireSeat(int index) {
+    players_[index] = Player{};
+    rematchReady_[index] = false;
+    for (auto& tile : tiles_) {
+        if (tile.owner == index + 1) setTileState(tile, 0, 0, std::nullopt);
+    }
+}
+
+World::Result World::leaveRoom(int index, std::uint64_t seat, Clock::time_point now) {
+    // 响应丢失时重复离房是幂等操作。旧席位指令不能释放后来分配的席位。
+    if (index < 0) return Result::ok;
+    if (players_[index].seat != seat) return Result::world_changed;
+    if (players_[index].marching || fightingSeats()[index]) return Result::leave_blocked;
+    retireSeat(index);
+    instance_ = instanceId();
+    revision_ = nextRevision_++;
+    if (winner_ != 0) advanceRematch(now);
+    else updateObjective(now);
+    return Result::ok;
+}
+
+bool World::expireSeats(Clock::time_point now) {
+    const auto fighting = fightingSeats();
     bool recycled = false;
     for (int index = 0; index < static_cast<int>(players_.size()); ++index) {
         auto& player = players_[index];
@@ -404,12 +572,7 @@ void World::expireSeats(Clock::time_point now) {
             continue;
         }
         // 回收该玩家的地块、行军和指令记录，其他玩家的进度继续保留。
-        player = Player{};
-        for (auto& tile : tiles_) {
-            if (tile.owner == index + 1) {
-                setTileState(tile, 0, 0);
-            }
-        }
+        retireSeat(index);
         recycled = true;
     }
     if (recycled) {
@@ -417,24 +580,23 @@ void World::expireSeats(Clock::time_point now) {
         instance_ = instanceId();
         revision_ = nextRevision_++;
     }
+    return recycled;
 }
 
 void World::advance(Clock::time_point now) {
-    std::array<int, 2> arrivals{};
+    std::array<int, maxPlayers> arrivals{};
     std::size_t arrivalCount = 0;
     for (int index = 0; index < static_cast<int>(players_.size()); ++index) {
         if (const auto& march = players_[index].marching; march && now >= march->arrives) {
             arrivals[arrivalCount++] = index;
         }
     }
-    // 同一轮发现两支部队到期时，也按到达时间推进。时间相同则按受理顺序。
-    if (arrivalCount == 2) {
-        const auto& first = *players_[arrivals[0]].marching;
-        const auto& second = *players_[arrivals[1]].marching;
-        if (std::tie(second.arrives, second.dispatchRevision) < std::tie(first.arrives, first.dispatchRevision)) {
-            std::swap(arrivals[0], arrivals[1]);
-        }
-    }
+    // 同时到达的部队按受理顺序推进。
+    std::sort(arrivals.begin(), arrivals.begin() + arrivalCount, [this](int a, int b) {
+        const auto& first = *players_[a].marching;
+        const auto& second = *players_[b].marching;
+        return std::tie(first.arrives, first.dispatchRevision) < std::tie(second.arrives, second.dispatchRevision);
+    });
     for (std::size_t position = 0; position < arrivalCount; ++position) {
         const int index = arrivals[position];
         auto& player = players_[index];
@@ -448,7 +610,9 @@ void World::advance(Clock::time_point now) {
             } else {
                 auto& engagement = found->second;
                 changedBattles_.insert(found->first);
-                const bool attacking = engagement.task.attacker == index + 1;
+                const bool attacking = allied(engagement.task.attacker, index + 1);
+                const int leader = attacking ? engagement.task.attacker : engagement.task.defender;
+                if (leader != index + 1) engagement.allies.insert(index + 1);
                 auto& waiting = attacking ? engagement.attackerWaiting : engagement.defenderWaiting;
                 waiting += active->troops;
                 if (engagement.continuous()) {
@@ -460,15 +624,22 @@ void World::advance(Clock::time_point now) {
             revision_ = nextRevision_++;
         } else if (target.owner == 0) {
             // 先抵达的部队占领中立地，后到的部队读取更新后的归属和驻军。
-            setTileState(target, index + 1, active->troops, active->troopType);
+            setTileState(target, index + 1, active->troops, now, active->troopType);
+            active.reset();
+            revision_ = nextRevision_++;
+        } else if (allied(target.owner, index + 1) || std::ranges::any_of(engagements_, [&target](const auto& entry) {
+            return entry.second.task.target == target.id;
+        })) {
+            // 抢同一中立地时，后到盟友与并发开战后抵达的部队原队返回。
+            returnTroops(player, active->troops, now);
             active.reset();
             revision_ = nextRevision_++;
         } else {
             // 在到达时冻结首回合兵力，支持旧客户端保留原有的一次结算。
             std::random_device random;
             const auto seed = (static_cast<std::uint64_t>(random()) << 32) | random();
-            const bool continuous = active->combatMode == CombatMode::continuous;
-            const bool rounds = active->combatMode == CombatMode::rounds;
+            const bool continuous = active->combatMode == OrderMode::continuous;
+            const bool rounds = active->combatMode == OrderMode::rounds;
             const bool typed = active->troopType != battle::TroopType::militia || target.garrisonType != battle::TroopType::militia;
             const auto rule = continuous ? (typed ? battle::formationRule : battle::continuousRule) : rounds ? battle::exchangeRule :
                 target.garrison > battle::maximumTroops ? battle::decisiveRule : battle::currentRule;
@@ -491,10 +662,8 @@ void World::tick() { step(Clock::now()); }
 
 void World::step(Clock::time_point now) {
     if (winner_ != 0) {
-        // 结算期间保留双方席位。有人超时离场才开放新局，留下的玩家继续使用原连接。
-        if (std::ranges::any_of(players_, [this, now](const Player& player) {
-            return now - player.lastSeen >= seatIdleTimeout_;
-        })) startNextMatch(now);
+        // 超时只释放离线席位，留下的玩家仍可读取赛果并确认再战。
+        if (expireSeats(now)) advanceRematch(now);
         return;
     }
     // 写入等待或调度延迟可能同时留下多个到期事件，按原截止时间补推进。
@@ -566,10 +735,10 @@ void World::finishBattle(const Engagement& engagement, const battle::Result& res
     auto& target = tiles_[task.target - 1];
     changedBattles_.insert(task.id);
     if (result.captured) {
-        setTileState(target, task.attacker, result.attackerSurvivors, task.request.attackerType);
+        setTileState(target, task.attacker, result.attackerSurvivors, now, task.request.attackerType);
         if (retreatedPlayer == task.defender) returnTroops(players_[task.defender - 1], result.defenderSurvivors, now);
     } else {
-        setTileState(target, target.owner, result.defenderSurvivors, task.request.defenderType);
+        setTileState(target, target.owner, result.defenderSurvivors, now, task.request.defenderType);
         returnTroops(player, result.attackerSurvivors, now);
     }
     for (auto& participant : players_) {
@@ -594,6 +763,7 @@ void World::finishBattle(const Engagement& engagement, const battle::Result& res
                    {"defender_type", static_cast<std::uint32_t>(task.request.defenderType)},
                    {"terrain", static_cast<std::uint32_t>(task.request.terrain)}});
     if (engagement.continuous()) report["exchanges"] = task.round - (retreatedPlayer != 0 ? 1 : 0);
+    if (!engagement.allies.empty()) report["allies"] = engagement.allies;
     // 结算顺序独立于开战顺序，正在交战的场次不会阻塞新战报。
     report["report_id"] = nextReportId_++;
     battleReports_.push_back(std::move(report));
@@ -605,7 +775,7 @@ void World::updateObjective(Clock::time_point now) {
     const bool contested = std::ranges::any_of(engagements_, [this](const auto& entry) {
         return entry.second.task.target == objectiveTile_;
     });
-    const int holder = contested || hasOpenSeat() ? 0 : tiles_[objectiveTile_ - 1].owner;
+    const int holder = contested || !hasOpposition() ? 0 : tiles_[objectiveTile_ - 1].owner;
     if (holder != objectiveHolder_) {
         objectiveHolder_ = holder;
         holdDuration_ = objectiveHold_;
@@ -615,6 +785,7 @@ void World::updateObjective(Clock::time_point now) {
     if (holder == 0 || now < holdEnds_) return;
 
     // 到期时固定赛果，停止地图上的行军与交战。双方先有完整的离线宽限期查看结果。
+    for (int index = 0; index < static_cast<int>(players_.size()); ++index) settleGrain(index + 1, now);
     winner_ = holder;
     for (auto& player : players_) {
         settleReserves(player, now);
@@ -630,15 +801,21 @@ World::Result World::confirmRematch(int index, Clock::time_point now) {
     if (winner_ == 0) return Result::invalid_order;
     if (rematchReady_[index]) return Result::ok;
     rematchReady_[index] = true;
-    if (std::ranges::all_of(rematchReady_, [](bool ready) { return ready; })) startNextMatch(now);
-    else revision_ = nextRevision_++;
+    revision_ = nextRevision_++;
+    advanceRematch(now);
     return Result::ok;
+}
+
+void World::advanceRematch(Clock::time_point now) {
+    if (std::ranges::count(rematchReady_, true) == std::ranges::count_if(players_, [](const Player& player) {
+        return !player.account.empty();
+    })) startNextMatch(now);
 }
 
 void World::startNextMatch(Clock::time_point now) {
     ++matchNumber_;
     winner_ = objectiveHolder_ = 0;
-    rematchReady_ = {};
+    std::fill(rematchReady_.begin(), rematchReady_.end(), false);
     instance_ = instanceId();
     matchId_ = instance_;
     // 新局的席位版本与指令记录一起轮换，旧局回执不会被误用到新局。
@@ -650,12 +827,14 @@ void World::startNextMatch(Clock::time_point now) {
         player.account = std::move(account);
         player.lastSeen = now;
         player.lastReinforcement = now;
+        player.grainSince = logicalTime(now);
         player.seat = nextRevision_++;
         player.orders = std::make_shared<OrderHistory>();
     }
     for (auto& tile : tiles_) {
         const int owner = tile.home != 0 && !players_[tile.home - 1].account.empty() ? tile.home : 0;
-        setTileState(tile, owner, 0);
+        // 新一局的粮草已初始化，清图只更新地块与同步版本。
+        setTileState(tile, owner, 0, std::nullopt);
     }
     battleReports_.clear();
     revision_ = nextRevision_++;
@@ -664,7 +843,8 @@ void World::startNextMatch(Clock::time_point now) {
 Json World::matchSnapshot(Clock::time_point now, std::int64_t unixMs) const {
     const auto duration = objectiveHolder_ == 0 ? objectiveHold_ : holdDuration_;
     Json match{{"number", matchNumber_}, {"id", matchId_}, {"objective_tile_id", objectiveTile_}, {"hold_seconds", duration.count()},
-               {"holder", objectiveHolder_}, {"winner", winner_}, {"both_players_present", !hasOpenSeat()}};
+               {"holder", objectiveHolder_}, {"winner", winner_}, {"both_players_present", hasOpposition()}};
+    if (!teamRoom_.empty() && winner_ != 0) match["winning_alliance"] = alliance(winner_);
     if (objectiveHolder_ != 0 && winner_ == 0) match["hold_ends_at_ms"] = projectedTime(holdEnds_, now, unixMs);
     for (std::size_t i = 0; i < rematchReady_.size(); ++i) {
         if (rematchReady_[i]) match["ready_players"].push_back(i + 1);
@@ -676,6 +856,15 @@ Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, 
                      bool includeTiles) const {
     Json data{{"instance", instance_}, {"revision", revision}, {"your_player", index + 1}, {"your_seat", players_[index].seat},
               {"available_troops", reserves}, {"troop_capacity", battle::maximumTroops}, {"match", matchSnapshot(now, unixMs)}};
+    if (!teamRoom_.empty()) {
+        data["room"] = teamRoom_;
+        data["your_alliance"] = alliance(index + 1);
+        for (int i = 0; i < static_cast<int>(players_.size()); ++i) {
+            if (!players_[i].account.empty()) {
+                data["players"].push_back({{"id", i + 1}, {"account", players_[i].account}, {"alliance", alliance(i + 1)}});
+            }
+        }
+    }
     if (includeTiles) {
         auto& tiles = data["tiles"] = Json::array();
         for (const auto& tile : tiles_) {
@@ -683,6 +872,7 @@ Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, 
                              {"home", tile.home}, {"garrison", tile.garrison},
                              {"garrison_type", static_cast<std::uint32_t>(tile.garrisonType)},
                              {"terrain", static_cast<std::uint32_t>(tile.terrain())}});
+            if (tile.farm) tiles.back()["farm"] = true;
         }
     }
     auto& marches = data["marches"] = Json::array();
@@ -692,7 +882,8 @@ Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, 
             marches.push_back({{"player", i + 1}, {"source_tile_id", active->source},
                                {"target_tile_id", active->target}, {"arrives_at_ms", projectedTime(active->arrives, now, unixMs)},
                                {"troops", active->troops}, {"troop_type", static_cast<std::uint32_t>(active->troopType)},
-                               {"hostile", active->reinforcement == 0 && tiles_[active->target - 1].owner != 0}});
+                               {"hostile", active->reinforcement == 0 && tiles_[active->target - 1].owner != 0 &&
+                                   !allied(i + 1, tiles_[active->target - 1].owner)}});
             if (active->reinforcement != 0) marches.back()["reinforce_battle_id"] = active->reinforcement;
         }
     }
@@ -712,6 +903,7 @@ Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, 
                            {"terrain", static_cast<std::uint32_t>(task.request.terrain)},
                            {"last_attacker_losses", engagement.lastAttackerLosses},
                            {"last_defender_losses", engagement.lastDefenderLosses}});
+        if (!engagement.allies.empty()) battles.back()["allies"] = engagement.allies;
     }
     return data;
 }

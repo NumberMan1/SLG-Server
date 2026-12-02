@@ -73,19 +73,27 @@ func (WorldMessageId) EnumDescriptor() ([]byte, []int) {
 type WorldResult int32
 
 const (
-	WorldResult_WORLD_RESULT_OK                   WorldResult = 0
-	WorldResult_WORLD_RESULT_FULL                 WorldResult = 1
-	WorldResult_WORLD_RESULT_INVALID_TARGET       WorldResult = 2
-	WorldResult_WORLD_RESULT_ALREADY_MARCHING     WorldResult = 3
-	WorldResult_WORLD_RESULT_RESERVED             WorldResult = 4
-	WorldResult_WORLD_RESULT_INVALID_ORDER        WorldResult = 5
-	WorldResult_WORLD_RESULT_WORLD_CHANGED        WorldResult = 6
-	WorldResult_WORLD_RESULT_UNAVAILABLE          WorldResult = 7
-	WorldResult_WORLD_RESULT_INSUFFICIENT_TROOPS  WorldResult = 8
-	WorldResult_WORLD_RESULT_REINFORCEMENT_CLOSED WorldResult = 9
-	WorldResult_WORLD_RESULT_BATTLE_CAPACITY      WorldResult = 10
-	WorldResult_WORLD_RESULT_BATTLE_CLOSED        WorldResult = 11
-	WorldResult_WORLD_RESULT_MATCH_FINISHED       WorldResult = 12
+	WorldResult_WORLD_RESULT_OK                      WorldResult = 0
+	WorldResult_WORLD_RESULT_FULL                    WorldResult = 1
+	WorldResult_WORLD_RESULT_INVALID_TARGET          WorldResult = 2
+	WorldResult_WORLD_RESULT_ALREADY_MARCHING        WorldResult = 3
+	WorldResult_WORLD_RESULT_RESERVED                WorldResult = 4
+	WorldResult_WORLD_RESULT_INVALID_ORDER           WorldResult = 5
+	WorldResult_WORLD_RESULT_WORLD_CHANGED           WorldResult = 6
+	WorldResult_WORLD_RESULT_UNAVAILABLE             WorldResult = 7
+	WorldResult_WORLD_RESULT_INSUFFICIENT_TROOPS     WorldResult = 8
+	WorldResult_WORLD_RESULT_REINFORCEMENT_CLOSED    WorldResult = 9
+	WorldResult_WORLD_RESULT_BATTLE_CAPACITY         WorldResult = 10
+	WorldResult_WORLD_RESULT_BATTLE_CLOSED           WorldResult = 11
+	WorldResult_WORLD_RESULT_MATCH_FINISHED          WorldResult = 12
+	WorldResult_WORLD_RESULT_ROOM_NOT_FOUND          WorldResult = 13
+	WorldResult_WORLD_RESULT_ALLIANCE_FULL           WorldResult = 14
+	WorldResult_WORLD_RESULT_INSUFFICIENT_GRAIN      WorldResult = 15
+	WorldResult_WORLD_RESULT_BARRACKS_FULL           WorldResult = 16
+	WorldResult_WORLD_RESULT_LEAVE_BLOCKED           WorldResult = 17
+	WorldResult_WORLD_RESULT_ROOM_OCCUPIED_ELSEWHERE WorldResult = 18
+	WorldResult_WORLD_RESULT_ROOM_UNAVAILABLE        WorldResult = 19
+	WorldResult_WORLD_RESULT_SEAT_LOST               WorldResult = 20
 )
 
 // Enum value maps for WorldResult.
@@ -104,21 +112,37 @@ var (
 		10: "WORLD_RESULT_BATTLE_CAPACITY",
 		11: "WORLD_RESULT_BATTLE_CLOSED",
 		12: "WORLD_RESULT_MATCH_FINISHED",
+		13: "WORLD_RESULT_ROOM_NOT_FOUND",
+		14: "WORLD_RESULT_ALLIANCE_FULL",
+		15: "WORLD_RESULT_INSUFFICIENT_GRAIN",
+		16: "WORLD_RESULT_BARRACKS_FULL",
+		17: "WORLD_RESULT_LEAVE_BLOCKED",
+		18: "WORLD_RESULT_ROOM_OCCUPIED_ELSEWHERE",
+		19: "WORLD_RESULT_ROOM_UNAVAILABLE",
+		20: "WORLD_RESULT_SEAT_LOST",
 	}
 	WorldResult_value = map[string]int32{
-		"WORLD_RESULT_OK":                   0,
-		"WORLD_RESULT_FULL":                 1,
-		"WORLD_RESULT_INVALID_TARGET":       2,
-		"WORLD_RESULT_ALREADY_MARCHING":     3,
-		"WORLD_RESULT_RESERVED":             4,
-		"WORLD_RESULT_INVALID_ORDER":        5,
-		"WORLD_RESULT_WORLD_CHANGED":        6,
-		"WORLD_RESULT_UNAVAILABLE":          7,
-		"WORLD_RESULT_INSUFFICIENT_TROOPS":  8,
-		"WORLD_RESULT_REINFORCEMENT_CLOSED": 9,
-		"WORLD_RESULT_BATTLE_CAPACITY":      10,
-		"WORLD_RESULT_BATTLE_CLOSED":        11,
-		"WORLD_RESULT_MATCH_FINISHED":       12,
+		"WORLD_RESULT_OK":                      0,
+		"WORLD_RESULT_FULL":                    1,
+		"WORLD_RESULT_INVALID_TARGET":          2,
+		"WORLD_RESULT_ALREADY_MARCHING":        3,
+		"WORLD_RESULT_RESERVED":                4,
+		"WORLD_RESULT_INVALID_ORDER":           5,
+		"WORLD_RESULT_WORLD_CHANGED":           6,
+		"WORLD_RESULT_UNAVAILABLE":             7,
+		"WORLD_RESULT_INSUFFICIENT_TROOPS":     8,
+		"WORLD_RESULT_REINFORCEMENT_CLOSED":    9,
+		"WORLD_RESULT_BATTLE_CAPACITY":         10,
+		"WORLD_RESULT_BATTLE_CLOSED":           11,
+		"WORLD_RESULT_MATCH_FINISHED":          12,
+		"WORLD_RESULT_ROOM_NOT_FOUND":          13,
+		"WORLD_RESULT_ALLIANCE_FULL":           14,
+		"WORLD_RESULT_INSUFFICIENT_GRAIN":      15,
+		"WORLD_RESULT_BARRACKS_FULL":           16,
+		"WORLD_RESULT_LEAVE_BLOCKED":           17,
+		"WORLD_RESULT_ROOM_OCCUPIED_ELSEWHERE": 18,
+		"WORLD_RESULT_ROOM_UNAVAILABLE":        19,
+		"WORLD_RESULT_SEAT_LOST":               20,
 	}
 )
 
@@ -147,6 +171,55 @@ func (x WorldResult) Number() protoreflect.EnumNumber {
 // Deprecated: Use WorldResult.Descriptor instead.
 func (WorldResult) EnumDescriptor() ([]byte, []int) {
 	return file_proto_world_proto_rawDescGZIP(), []int{1}
+}
+
+type EconomyAction int32
+
+const (
+	EconomyAction_ECONOMY_ACTION_UNSPECIFIED EconomyAction = 0
+	EconomyAction_ECONOMY_ACTION_RECRUIT     EconomyAction = 1
+	EconomyAction_ECONOMY_ACTION_BUILD_FARM  EconomyAction = 2
+)
+
+// Enum value maps for EconomyAction.
+var (
+	EconomyAction_name = map[int32]string{
+		0: "ECONOMY_ACTION_UNSPECIFIED",
+		1: "ECONOMY_ACTION_RECRUIT",
+		2: "ECONOMY_ACTION_BUILD_FARM",
+	}
+	EconomyAction_value = map[string]int32{
+		"ECONOMY_ACTION_UNSPECIFIED": 0,
+		"ECONOMY_ACTION_RECRUIT":     1,
+		"ECONOMY_ACTION_BUILD_FARM":  2,
+	}
+)
+
+func (x EconomyAction) Enum() *EconomyAction {
+	p := new(EconomyAction)
+	*p = x
+	return p
+}
+
+func (x EconomyAction) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EconomyAction) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_world_proto_enumTypes[2].Descriptor()
+}
+
+func (EconomyAction) Type() protoreflect.EnumType {
+	return &file_proto_world_proto_enumTypes[2]
+}
+
+func (x EconomyAction) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EconomyAction.Descriptor instead.
+func (EconomyAction) EnumDescriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{2}
 }
 
 type TroopType int32
@@ -185,11 +258,11 @@ func (x TroopType) String() string {
 }
 
 func (TroopType) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_world_proto_enumTypes[2].Descriptor()
+	return file_proto_world_proto_enumTypes[3].Descriptor()
 }
 
 func (TroopType) Type() protoreflect.EnumType {
-	return &file_proto_world_proto_enumTypes[2]
+	return &file_proto_world_proto_enumTypes[3]
 }
 
 func (x TroopType) Number() protoreflect.EnumNumber {
@@ -198,7 +271,7 @@ func (x TroopType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TroopType.Descriptor instead.
 func (TroopType) EnumDescriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{2}
+	return file_proto_world_proto_rawDescGZIP(), []int{3}
 }
 
 type BattlefieldTerrain int32
@@ -237,11 +310,11 @@ func (x BattlefieldTerrain) String() string {
 }
 
 func (BattlefieldTerrain) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_world_proto_enumTypes[3].Descriptor()
+	return file_proto_world_proto_enumTypes[4].Descriptor()
 }
 
 func (BattlefieldTerrain) Type() protoreflect.EnumType {
-	return &file_proto_world_proto_enumTypes[3]
+	return &file_proto_world_proto_enumTypes[4]
 }
 
 func (x BattlefieldTerrain) Number() protoreflect.EnumNumber {
@@ -250,7 +323,7 @@ func (x BattlefieldTerrain) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BattlefieldTerrain.Descriptor instead.
 func (BattlefieldTerrain) EnumDescriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{3}
+	return file_proto_world_proto_rawDescGZIP(), []int{4}
 }
 
 // 每名玩家的行军指令 ID 在同一世界内唯一，重试时沿用。
@@ -268,7 +341,9 @@ type MarchOrder struct {
 	// 撤出指定战斗时省略出征兵力，指令仍使用相同的去重规则。
 	RetreatBattleId uint64 `protobuf:"varint,7,opt,name=retreat_battle_id,json=retreatBattleId,proto3" json:"retreat_battle_id,omitempty"`
 	// 新出征可选军种。增援和撤出沿用所选战斗的编制。
-	TroopType     TroopType `protobuf:"varint,8,opt,name=troop_type,json=troopType,proto3,enum=slg.world.v1.TroopType" json:"troop_type,omitempty"`
+	TroopType TroopType `protobuf:"varint,8,opt,name=troop_type,json=troopType,proto3,enum=slg.world.v1.TroopType" json:"troop_type,omitempty"`
+	// 经营指令沿用指令 ID。征兵指向自己的主城，农田建于己方非主城地块。
+	EconomyAction EconomyAction `protobuf:"varint,9,opt,name=economy_action,json=economyAction,proto3,enum=slg.world.v1.EconomyAction" json:"economy_action,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -359,7 +434,14 @@ func (x *MarchOrder) GetTroopType() TroopType {
 	return TroopType_TROOP_TYPE_UNSPECIFIED
 }
 
-// 不携带行军指令时只读取世界状态。
+func (x *MarchOrder) GetEconomyAction() EconomyAction {
+	if x != nil {
+		return x.EconomyAction
+	}
+	return EconomyAction_ECONOMY_ACTION_UNSPECIFIED
+}
+
+// 首次入房省略 known_instance，已有席位的轮询携带当前实例。
 type WorldRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	KnownInstance string                 `protobuf:"bytes,1,opt,name=known_instance,json=knownInstance,proto3" json:"known_instance,omitempty"`
@@ -372,7 +454,12 @@ type WorldRequest struct {
 	// 支持分开同步地块的客户端始终携带，首次进入或清除地块缓存时为 0。
 	KnownTileRevision *uint64 `protobuf:"varint,6,opt,name=known_tile_revision,json=knownTileRevision,proto3,oneof" json:"known_tile_revision,omitempty"`
 	// 结算后确认再战。只作用于 known_instance 指定的旧对局，可重复提交。
-	Rematch       bool `protobuf:"varint,7,opt,name=rematch,proto3" json:"rematch,omitempty"`
+	Rematch   bool   `protobuf:"varint,7,opt,name=rematch,proto3" json:"rematch,omitempty"`
+	Room      string `protobuf:"bytes,8,opt,name=room,proto3" json:"room,omitempty"`
+	Alliance  uint32 `protobuf:"varint,9,opt,name=alliance,proto3" json:"alliance,omitempty"`
+	ListRooms bool   `protobuf:"varint,10,opt,name=list_rooms,json=listRooms,proto3" json:"list_rooms,omitempty"`
+	// 主动离房只释放指定席位，连接断开仍遵循离线宽限期。
+	LeaveSeat     uint64 `protobuf:"varint,11,opt,name=leave_seat,json=leaveSeat,proto3" json:"leave_seat,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -456,6 +543,230 @@ func (x *WorldRequest) GetRematch() bool {
 	return false
 }
 
+func (x *WorldRequest) GetRoom() string {
+	if x != nil {
+		return x.Room
+	}
+	return ""
+}
+
+func (x *WorldRequest) GetAlliance() uint32 {
+	if x != nil {
+		return x.Alliance
+	}
+	return 0
+}
+
+func (x *WorldRequest) GetListRooms() bool {
+	if x != nil {
+		return x.ListRooms
+	}
+	return false
+}
+
+func (x *WorldRequest) GetLeaveSeat() uint64 {
+	if x != nil {
+		return x.LeaveSeat
+	}
+	return 0
+}
+
+type WorldRoom struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Capacity      uint32                 `protobuf:"varint,2,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	Unavailable   bool                   `protobuf:"varint,3,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorldRoom) Reset() {
+	*x = WorldRoom{}
+	mi := &file_proto_world_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorldRoom) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorldRoom) ProtoMessage() {}
+
+func (x *WorldRoom) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_world_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorldRoom.ProtoReflect.Descriptor instead.
+func (*WorldRoom) Descriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *WorldRoom) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WorldRoom) GetCapacity() uint32 {
+	if x != nil {
+		return x.Capacity
+	}
+	return 0
+}
+
+func (x *WorldRoom) GetUnavailable() bool {
+	if x != nil {
+		return x.Unavailable
+	}
+	return false
+}
+
+type WorldPlayer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint32                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Account       string                 `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	Alliance      uint32                 `protobuf:"varint,3,opt,name=alliance,proto3" json:"alliance,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorldPlayer) Reset() {
+	*x = WorldPlayer{}
+	mi := &file_proto_world_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorldPlayer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorldPlayer) ProtoMessage() {}
+
+func (x *WorldPlayer) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_world_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorldPlayer.ProtoReflect.Descriptor instead.
+func (*WorldPlayer) Descriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *WorldPlayer) GetId() uint32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *WorldPlayer) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *WorldPlayer) GetAlliance() uint32 {
+	if x != nil {
+		return x.Alliance
+	}
+	return 0
+}
+
+type WorldEconomy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Grain         uint32                 `protobuf:"varint,1,opt,name=grain,proto3" json:"grain,omitempty"`
+	Income        uint32                 `protobuf:"varint,2,opt,name=income,proto3" json:"income,omitempty"`
+	RecruitCost   uint32                 `protobuf:"varint,3,opt,name=recruit_cost,json=recruitCost,proto3" json:"recruit_cost,omitempty"`
+	RecruitTroops uint32                 `protobuf:"varint,4,opt,name=recruit_troops,json=recruitTroops,proto3" json:"recruit_troops,omitempty"`
+	FarmCost      uint32                 `protobuf:"varint,5,opt,name=farm_cost,json=farmCost,proto3" json:"farm_cost,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorldEconomy) Reset() {
+	*x = WorldEconomy{}
+	mi := &file_proto_world_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorldEconomy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorldEconomy) ProtoMessage() {}
+
+func (x *WorldEconomy) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_world_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorldEconomy.ProtoReflect.Descriptor instead.
+func (*WorldEconomy) Descriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *WorldEconomy) GetGrain() uint32 {
+	if x != nil {
+		return x.Grain
+	}
+	return 0
+}
+
+func (x *WorldEconomy) GetIncome() uint32 {
+	if x != nil {
+		return x.Income
+	}
+	return 0
+}
+
+func (x *WorldEconomy) GetRecruitCost() uint32 {
+	if x != nil {
+		return x.RecruitCost
+	}
+	return 0
+}
+
+func (x *WorldEconomy) GetRecruitTroops() uint32 {
+	if x != nil {
+		return x.RecruitTroops
+	}
+	return 0
+}
+
+func (x *WorldEconomy) GetFarmCost() uint32 {
+	if x != nil {
+		return x.FarmCost
+	}
+	return 0
+}
+
 // 网关从已认证会话填入账号，再把请求转发给游戏服。
 type WorldCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -467,7 +778,7 @@ type WorldCommand struct {
 
 func (x *WorldCommand) Reset() {
 	*x = WorldCommand{}
-	mi := &file_proto_world_proto_msgTypes[2]
+	mi := &file_proto_world_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -479,7 +790,7 @@ func (x *WorldCommand) String() string {
 func (*WorldCommand) ProtoMessage() {}
 
 func (x *WorldCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[2]
+	mi := &file_proto_world_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -492,7 +803,7 @@ func (x *WorldCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldCommand.ProtoReflect.Descriptor instead.
 func (*WorldCommand) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{2}
+	return file_proto_world_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WorldCommand) GetAccount() string {
@@ -519,13 +830,14 @@ type WorldTile struct {
 	Garrison      uint32                 `protobuf:"varint,6,opt,name=garrison,proto3" json:"garrison,omitempty"`
 	GarrisonType  TroopType              `protobuf:"varint,7,opt,name=garrison_type,json=garrisonType,proto3,enum=slg.world.v1.TroopType" json:"garrison_type,omitempty"`
 	Terrain       BattlefieldTerrain     `protobuf:"varint,8,opt,name=terrain,proto3,enum=slg.world.v1.BattlefieldTerrain" json:"terrain,omitempty"`
+	Farm          bool                   `protobuf:"varint,9,opt,name=farm,proto3" json:"farm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorldTile) Reset() {
 	*x = WorldTile{}
-	mi := &file_proto_world_proto_msgTypes[3]
+	mi := &file_proto_world_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +849,7 @@ func (x *WorldTile) String() string {
 func (*WorldTile) ProtoMessage() {}
 
 func (x *WorldTile) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[3]
+	mi := &file_proto_world_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +862,7 @@ func (x *WorldTile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldTile.ProtoReflect.Descriptor instead.
 func (*WorldTile) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{3}
+	return file_proto_world_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *WorldTile) GetId() uint32 {
@@ -609,6 +921,13 @@ func (x *WorldTile) GetTerrain() BattlefieldTerrain {
 	return BattlefieldTerrain_BATTLEFIELD_TERRAIN_PLAINS
 }
 
+func (x *WorldTile) GetFarm() bool {
+	if x != nil {
+		return x.Farm
+	}
+	return false
+}
+
 type WorldMarch struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Player            uint32                 `protobuf:"varint,1,opt,name=player,proto3" json:"player,omitempty"`
@@ -625,7 +944,7 @@ type WorldMarch struct {
 
 func (x *WorldMarch) Reset() {
 	*x = WorldMarch{}
-	mi := &file_proto_world_proto_msgTypes[4]
+	mi := &file_proto_world_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -637,7 +956,7 @@ func (x *WorldMarch) String() string {
 func (*WorldMarch) ProtoMessage() {}
 
 func (x *WorldMarch) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[4]
+	mi := &file_proto_world_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -650,7 +969,7 @@ func (x *WorldMarch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldMarch.ProtoReflect.Descriptor instead.
 func (*WorldMarch) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{4}
+	return file_proto_world_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *WorldMarch) GetPlayer() uint32 {
@@ -729,13 +1048,14 @@ type WorldBattle struct {
 	LastAttackerLosses uint32                 `protobuf:"varint,16,opt,name=last_attacker_losses,json=lastAttackerLosses,proto3" json:"last_attacker_losses,omitempty"`
 	LastDefenderLosses uint32                 `protobuf:"varint,17,opt,name=last_defender_losses,json=lastDefenderLosses,proto3" json:"last_defender_losses,omitempty"`
 	RuleVersion        uint32                 `protobuf:"varint,18,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	Allies             []uint32               `protobuf:"varint,19,rep,packed,name=allies,proto3" json:"allies,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *WorldBattle) Reset() {
 	*x = WorldBattle{}
-	mi := &file_proto_world_proto_msgTypes[5]
+	mi := &file_proto_world_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -747,7 +1067,7 @@ func (x *WorldBattle) String() string {
 func (*WorldBattle) ProtoMessage() {}
 
 func (x *WorldBattle) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[5]
+	mi := &file_proto_world_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -760,7 +1080,7 @@ func (x *WorldBattle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldBattle.ProtoReflect.Descriptor instead.
 func (*WorldBattle) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{5}
+	return file_proto_world_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WorldBattle) GetBattleId() uint64 {
@@ -889,6 +1209,13 @@ func (x *WorldBattle) GetRuleVersion() uint32 {
 	return 0
 }
 
+func (x *WorldBattle) GetAllies() []uint32 {
+	if x != nil {
+		return x.Allies
+	}
+	return nil
+}
+
 type WorldBattleReport struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	BattleId               uint64                 `protobuf:"varint,1,opt,name=battle_id,json=battleId,proto3" json:"battle_id,omitempty"`
@@ -911,13 +1238,14 @@ type WorldBattleReport struct {
 	DefenderType           TroopType              `protobuf:"varint,18,opt,name=defender_type,json=defenderType,proto3,enum=slg.world.v1.TroopType" json:"defender_type,omitempty"`
 	Terrain                BattlefieldTerrain     `protobuf:"varint,19,opt,name=terrain,proto3,enum=slg.world.v1.BattlefieldTerrain" json:"terrain,omitempty"`
 	Exchanges              uint32                 `protobuf:"varint,20,opt,name=exchanges,proto3" json:"exchanges,omitempty"`
+	Allies                 []uint32               `protobuf:"varint,21,rep,packed,name=allies,proto3" json:"allies,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *WorldBattleReport) Reset() {
 	*x = WorldBattleReport{}
-	mi := &file_proto_world_proto_msgTypes[6]
+	mi := &file_proto_world_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -929,7 +1257,7 @@ func (x *WorldBattleReport) String() string {
 func (*WorldBattleReport) ProtoMessage() {}
 
 func (x *WorldBattleReport) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[6]
+	mi := &file_proto_world_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -942,7 +1270,7 @@ func (x *WorldBattleReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldBattleReport.ProtoReflect.Descriptor instead.
 func (*WorldBattleReport) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{6}
+	return file_proto_world_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WorldBattleReport) GetBattleId() uint64 {
@@ -1085,6 +1413,13 @@ func (x *WorldBattleReport) GetExchanges() uint32 {
 	return 0
 }
 
+func (x *WorldBattleReport) GetAllies() []uint32 {
+	if x != nil {
+		return x.Allies
+	}
+	return nil
+}
+
 type WorldMatch struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Number             uint64                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -1096,14 +1431,15 @@ type WorldMatch struct {
 	ReadyPlayers       []uint32               `protobuf:"varint,7,rep,packed,name=ready_players,json=readyPlayers,proto3" json:"ready_players,omitempty"`
 	BothPlayersPresent bool                   `protobuf:"varint,8,opt,name=both_players_present,json=bothPlayersPresent,proto3" json:"both_players_present,omitempty"`
 	// 同一局内回收席位会更新世界实例，局标识仍保持稳定。
-	Id            string `protobuf:"bytes,9,opt,name=id,proto3" json:"id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Id              string `protobuf:"bytes,9,opt,name=id,proto3" json:"id,omitempty"`
+	WinningAlliance uint32 `protobuf:"varint,10,opt,name=winning_alliance,json=winningAlliance,proto3" json:"winning_alliance,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *WorldMatch) Reset() {
 	*x = WorldMatch{}
-	mi := &file_proto_world_proto_msgTypes[7]
+	mi := &file_proto_world_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1115,7 +1451,7 @@ func (x *WorldMatch) String() string {
 func (*WorldMatch) ProtoMessage() {}
 
 func (x *WorldMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[7]
+	mi := &file_proto_world_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1128,7 +1464,7 @@ func (x *WorldMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldMatch.ProtoReflect.Descriptor instead.
 func (*WorldMatch) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{7}
+	return file_proto_world_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *WorldMatch) GetNumber() uint64 {
@@ -1194,6 +1530,13 @@ func (x *WorldMatch) GetId() string {
 	return ""
 }
 
+func (x *WorldMatch) GetWinningAlliance() uint32 {
+	if x != nil {
+		return x.WinningAlliance
+	}
+	return 0
+}
+
 type WorldSnapshot struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Instance        string                 `protobuf:"bytes,1,opt,name=instance,proto3" json:"instance,omitempty"`
@@ -1209,14 +1552,17 @@ type WorldSnapshot struct {
 	TileRevision *uint64     `protobuf:"varint,10,opt,name=tile_revision,json=tileRevision,proto3,oneof" json:"tile_revision,omitempty"`
 	Match        *WorldMatch `protobuf:"bytes,11,opt,name=match,proto3" json:"match,omitempty"`
 	// 玩家席位的版本。离线超时后重新入场会得到新版本。
-	YourSeat      uint64 `protobuf:"varint,12,opt,name=your_seat,json=yourSeat,proto3" json:"your_seat,omitempty"`
+	YourSeat      uint64         `protobuf:"varint,12,opt,name=your_seat,json=yourSeat,proto3" json:"your_seat,omitempty"`
+	Room          string         `protobuf:"bytes,13,opt,name=room,proto3" json:"room,omitempty"`
+	Players       []*WorldPlayer `protobuf:"bytes,14,rep,name=players,proto3" json:"players,omitempty"`
+	YourAlliance  uint32         `protobuf:"varint,15,opt,name=your_alliance,json=yourAlliance,proto3" json:"your_alliance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorldSnapshot) Reset() {
 	*x = WorldSnapshot{}
-	mi := &file_proto_world_proto_msgTypes[8]
+	mi := &file_proto_world_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1228,7 +1574,7 @@ func (x *WorldSnapshot) String() string {
 func (*WorldSnapshot) ProtoMessage() {}
 
 func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[8]
+	mi := &file_proto_world_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1241,7 +1587,7 @@ func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldSnapshot.ProtoReflect.Descriptor instead.
 func (*WorldSnapshot) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{8}
+	return file_proto_world_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *WorldSnapshot) GetInstance() string {
@@ -1328,6 +1674,27 @@ func (x *WorldSnapshot) GetYourSeat() uint64 {
 	return 0
 }
 
+func (x *WorldSnapshot) GetRoom() string {
+	if x != nil {
+		return x.Room
+	}
+	return ""
+}
+
+func (x *WorldSnapshot) GetPlayers() []*WorldPlayer {
+	if x != nil {
+		return x.Players
+	}
+	return nil
+}
+
+func (x *WorldSnapshot) GetYourAlliance() uint32 {
+	if x != nil {
+		return x.YourAlliance
+	}
+	return 0
+}
+
 type WorldReply struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Result       WorldResult            `protobuf:"varint,1,opt,name=result,proto3,enum=slg.world.v1.WorldResult" json:"result,omitempty"`
@@ -1337,13 +1704,17 @@ type WorldReply struct {
 	// 私有兵力独立更新，即使公共地图版本不变也会返回。
 	AvailableTroops *uint32              `protobuf:"varint,4,opt,name=available_troops,json=availableTroops,proto3,oneof" json:"available_troops,omitempty"`
 	BattleReports   []*WorldBattleReport `protobuf:"bytes,5,rep,name=battle_reports,json=battleReports,proto3" json:"battle_reports,omitempty"`
+	Economy         *WorldEconomy        `protobuf:"bytes,6,opt,name=economy,proto3" json:"economy,omitempty"`
+	Rooms           []*WorldRoom         `protobuf:"bytes,7,rep,name=rooms,proto3" json:"rooms,omitempty"`
+	ActiveRoom      string               `protobuf:"bytes,8,opt,name=active_room,json=activeRoom,proto3" json:"active_room,omitempty"`
+	LeftRoom        bool                 `protobuf:"varint,9,opt,name=left_room,json=leftRoom,proto3" json:"left_room,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *WorldReply) Reset() {
 	*x = WorldReply{}
-	mi := &file_proto_world_proto_msgTypes[9]
+	mi := &file_proto_world_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1355,7 +1726,7 @@ func (x *WorldReply) String() string {
 func (*WorldReply) ProtoMessage() {}
 
 func (x *WorldReply) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_world_proto_msgTypes[9]
+	mi := &file_proto_world_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1368,7 +1739,7 @@ func (x *WorldReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldReply.ProtoReflect.Descriptor instead.
 func (*WorldReply) Descriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{9}
+	return file_proto_world_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WorldReply) GetResult() WorldResult {
@@ -1406,11 +1777,39 @@ func (x *WorldReply) GetBattleReports() []*WorldBattleReport {
 	return nil
 }
 
+func (x *WorldReply) GetEconomy() *WorldEconomy {
+	if x != nil {
+		return x.Economy
+	}
+	return nil
+}
+
+func (x *WorldReply) GetRooms() []*WorldRoom {
+	if x != nil {
+		return x.Rooms
+	}
+	return nil
+}
+
+func (x *WorldReply) GetActiveRoom() string {
+	if x != nil {
+		return x.ActiveRoom
+	}
+	return ""
+}
+
+func (x *WorldReply) GetLeftRoom() bool {
+	if x != nil {
+		return x.LeftRoom
+	}
+	return false
+}
+
 var File_proto_world_proto protoreflect.FileDescriptor
 
 const file_proto_world_proto_rawDesc = "" +
 	"\n" +
-	"\x11proto/world.proto\x12\fslg.world.v1\"\xcd\x02\n" +
+	"\x11proto/world.proto\x12\fslg.world.v1\"\x91\x03\n" +
 	"\n" +
 	"MarchOrder\x12\x1d\n" +
 	"\n" +
@@ -1422,7 +1821,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x11continuous_battle\x18\x06 \x01(\bR\x10continuousBattle\x12*\n" +
 	"\x11retreat_battle_id\x18\a \x01(\x04R\x0fretreatBattleId\x126\n" +
 	"\n" +
-	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\"\xf5\x02\n" +
+	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\x12B\n" +
+	"\x0eeconomy_action\x18\t \x01(\x0e2\x1b.slg.world.v1.EconomyActionR\reconomyAction\"\xe3\x03\n" +
 	"\fWorldRequest\x12%\n" +
 	"\x0eknown_instance\x18\x01 \x01(\tR\rknownInstance\x12%\n" +
 	"\x0eknown_revision\x18\x02 \x01(\x04R\rknownRevision\x12.\n" +
@@ -1430,13 +1830,34 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x0fknown_battle_id\x18\x04 \x01(\x04H\x00R\rknownBattleId\x88\x01\x01\x12+\n" +
 	"\x0fknown_report_id\x18\x05 \x01(\x04H\x01R\rknownReportId\x88\x01\x01\x123\n" +
 	"\x13known_tile_revision\x18\x06 \x01(\x04H\x02R\x11knownTileRevision\x88\x01\x01\x12\x18\n" +
-	"\arematch\x18\a \x01(\bR\arematchB\x12\n" +
+	"\arematch\x18\a \x01(\bR\arematch\x12\x12\n" +
+	"\x04room\x18\b \x01(\tR\x04room\x12\x1a\n" +
+	"\balliance\x18\t \x01(\rR\balliance\x12\x1d\n" +
+	"\n" +
+	"list_rooms\x18\n" +
+	" \x01(\bR\tlistRooms\x12\x1d\n" +
+	"\n" +
+	"leave_seat\x18\v \x01(\x04R\tleaveSeatB\x12\n" +
 	"\x10_known_battle_idB\x12\n" +
 	"\x10_known_report_idB\x16\n" +
-	"\x14_known_tile_revision\"^\n" +
+	"\x14_known_tile_revision\"Y\n" +
+	"\tWorldRoom\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bcapacity\x18\x02 \x01(\rR\bcapacity\x12 \n" +
+	"\vunavailable\x18\x03 \x01(\bR\vunavailable\"S\n" +
+	"\vWorldPlayer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\rR\x02id\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x1a\n" +
+	"\balliance\x18\x03 \x01(\rR\balliance\"\xa3\x01\n" +
+	"\fWorldEconomy\x12\x14\n" +
+	"\x05grain\x18\x01 \x01(\rR\x05grain\x12\x16\n" +
+	"\x06income\x18\x02 \x01(\rR\x06income\x12!\n" +
+	"\frecruit_cost\x18\x03 \x01(\rR\vrecruitCost\x12%\n" +
+	"\x0erecruit_troops\x18\x04 \x01(\rR\rrecruitTroops\x12\x1b\n" +
+	"\tfarm_cost\x18\x05 \x01(\rR\bfarmCost\"^\n" +
 	"\fWorldCommand\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x124\n" +
-	"\arequest\x18\x02 \x01(\v2\x1a.slg.world.v1.WorldRequestR\arequest\"\xf7\x01\n" +
+	"\arequest\x18\x02 \x01(\v2\x1a.slg.world.v1.WorldRequestR\arequest\"\x8b\x02\n" +
 	"\tWorldTile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\f\n" +
 	"\x01q\x18\x02 \x01(\x11R\x01q\x12\f\n" +
@@ -1445,7 +1866,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x04home\x18\x05 \x01(\rR\x04home\x12\x1a\n" +
 	"\bgarrison\x18\x06 \x01(\rR\bgarrison\x12<\n" +
 	"\rgarrison_type\x18\a \x01(\x0e2\x17.slg.world.v1.TroopTypeR\fgarrisonType\x12:\n" +
-	"\aterrain\x18\b \x01(\x0e2 .slg.world.v1.BattlefieldTerrainR\aterrain\"\xae\x02\n" +
+	"\aterrain\x18\b \x01(\x0e2 .slg.world.v1.BattlefieldTerrainR\aterrain\x12\x12\n" +
+	"\x04farm\x18\t \x01(\bR\x04farm\"\xae\x02\n" +
 	"\n" +
 	"WorldMarch\x12\x16\n" +
 	"\x06player\x18\x01 \x01(\rR\x06player\x12$\n" +
@@ -1456,7 +1878,7 @@ const file_proto_world_proto_rawDesc = "" +
 	"\ahostile\x18\x06 \x01(\bR\ahostile\x12.\n" +
 	"\x13reinforce_battle_id\x18\a \x01(\x04R\x11reinforceBattleId\x126\n" +
 	"\n" +
-	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\"\xe6\x05\n" +
+	"troop_type\x18\b \x01(\x0e2\x17.slg.world.v1.TroopTypeR\ttroopType\"\xfe\x05\n" +
 	"\vWorldBattle\x12\x1b\n" +
 	"\tbattle_id\x18\x01 \x01(\x04R\bbattleId\x12$\n" +
 	"\x0etarget_tile_id\x18\x02 \x01(\rR\ftargetTileId\x12\x1a\n" +
@@ -1478,7 +1900,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"\aterrain\x18\x0f \x01(\x0e2 .slg.world.v1.BattlefieldTerrainR\aterrain\x120\n" +
 	"\x14last_attacker_losses\x18\x10 \x01(\rR\x12lastAttackerLosses\x120\n" +
 	"\x14last_defender_losses\x18\x11 \x01(\rR\x12lastDefenderLosses\x12!\n" +
-	"\frule_version\x18\x12 \x01(\rR\vruleVersion\"\xb9\x06\n" +
+	"\frule_version\x18\x12 \x01(\rR\vruleVersion\x12\x16\n" +
+	"\x06allies\x18\x13 \x03(\rR\x06allies\"\xd1\x06\n" +
 	"\x11WorldBattleReport\x12\x1b\n" +
 	"\tbattle_id\x18\x01 \x01(\x04R\bbattleId\x12$\n" +
 	"\x0etarget_tile_id\x18\x02 \x01(\rR\ftargetTileId\x12\x1a\n" +
@@ -1500,7 +1923,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"\rattacker_type\x18\x11 \x01(\x0e2\x17.slg.world.v1.TroopTypeR\fattackerType\x12<\n" +
 	"\rdefender_type\x18\x12 \x01(\x0e2\x17.slg.world.v1.TroopTypeR\fdefenderType\x12:\n" +
 	"\aterrain\x18\x13 \x01(\x0e2 .slg.world.v1.BattlefieldTerrainR\aterrain\x12\x1c\n" +
-	"\texchanges\x18\x14 \x01(\rR\texchanges\"\xb1\x02\n" +
+	"\texchanges\x18\x14 \x01(\rR\texchanges\x12\x16\n" +
+	"\x06allies\x18\x15 \x03(\rR\x06allies\"\xdc\x02\n" +
 	"\n" +
 	"WorldMatch\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12*\n" +
@@ -1511,7 +1935,9 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x06winner\x18\x06 \x01(\rR\x06winner\x12#\n" +
 	"\rready_players\x18\a \x03(\rR\freadyPlayers\x120\n" +
 	"\x14both_players_present\x18\b \x01(\bR\x12bothPlayersPresent\x12\x0e\n" +
-	"\x02id\x18\t \x01(\tR\x02id\"\x9d\x04\n" +
+	"\x02id\x18\t \x01(\tR\x02id\x12)\n" +
+	"\x10winning_alliance\x18\n" +
+	" \x01(\rR\x0fwinningAlliance\"\x8b\x05\n" +
 	"\rWorldSnapshot\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x1f\n" +
@@ -1527,20 +1953,28 @@ const file_proto_world_proto_rawDesc = "" +
 	"\rtile_revision\x18\n" +
 	" \x01(\x04H\x00R\ftileRevision\x88\x01\x01\x12.\n" +
 	"\x05match\x18\v \x01(\v2\x18.slg.world.v1.WorldMatchR\x05match\x12\x1b\n" +
-	"\tyour_seat\x18\f \x01(\x04R\byourSeatB\x10\n" +
-	"\x0e_tile_revision\"\xab\x02\n" +
+	"\tyour_seat\x18\f \x01(\x04R\byourSeat\x12\x12\n" +
+	"\x04room\x18\r \x01(\tR\x04room\x123\n" +
+	"\aplayers\x18\x0e \x03(\v2\x19.slg.world.v1.WorldPlayerR\aplayers\x12#\n" +
+	"\ryour_alliance\x18\x0f \x01(\rR\fyourAllianceB\x10\n" +
+	"\x0e_tile_revision\"\xce\x03\n" +
 	"\n" +
 	"WorldReply\x121\n" +
 	"\x06result\x18\x01 \x01(\x0e2\x19.slg.world.v1.WorldResultR\x06result\x12$\n" +
 	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\x127\n" +
 	"\bsnapshot\x18\x03 \x01(\v2\x1b.slg.world.v1.WorldSnapshotR\bsnapshot\x12.\n" +
 	"\x10available_troops\x18\x04 \x01(\rH\x00R\x0favailableTroops\x88\x01\x01\x12F\n" +
-	"\x0ebattle_reports\x18\x05 \x03(\v2\x1f.slg.world.v1.WorldBattleReportR\rbattleReportsB\x13\n" +
+	"\x0ebattle_reports\x18\x05 \x03(\v2\x1f.slg.world.v1.WorldBattleReportR\rbattleReports\x124\n" +
+	"\aeconomy\x18\x06 \x01(\v2\x1a.slg.world.v1.WorldEconomyR\aeconomy\x12-\n" +
+	"\x05rooms\x18\a \x03(\v2\x17.slg.world.v1.WorldRoomR\x05rooms\x12\x1f\n" +
+	"\vactive_room\x18\b \x01(\tR\n" +
+	"activeRoom\x12\x1b\n" +
+	"\tleft_room\x18\t \x01(\bR\bleftRoomB\x13\n" +
 	"\x11_available_troops*l\n" +
 	"\x0eWorldMessageId\x12 \n" +
 	"\x1cWORLD_MESSAGE_ID_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18WORLD_MESSAGE_ID_REQUEST\x10\x03\x12\x1a\n" +
-	"\x16WORLD_MESSAGE_ID_REPLY\x10\x04*\xa6\x03\n" +
+	"\x16WORLD_MESSAGE_ID_REPLY\x10\x04*\xb5\x05\n" +
 	"\vWorldResult\x12\x13\n" +
 	"\x0fWORLD_RESULT_OK\x10\x00\x12\x15\n" +
 	"\x11WORLD_RESULT_FULL\x10\x01\x12\x1f\n" +
@@ -1555,7 +1989,19 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x1cWORLD_RESULT_BATTLE_CAPACITY\x10\n" +
 	"\x12\x1e\n" +
 	"\x1aWORLD_RESULT_BATTLE_CLOSED\x10\v\x12\x1f\n" +
-	"\x1bWORLD_RESULT_MATCH_FINISHED\x10\f*i\n" +
+	"\x1bWORLD_RESULT_MATCH_FINISHED\x10\f\x12\x1f\n" +
+	"\x1bWORLD_RESULT_ROOM_NOT_FOUND\x10\r\x12\x1e\n" +
+	"\x1aWORLD_RESULT_ALLIANCE_FULL\x10\x0e\x12#\n" +
+	"\x1fWORLD_RESULT_INSUFFICIENT_GRAIN\x10\x0f\x12\x1e\n" +
+	"\x1aWORLD_RESULT_BARRACKS_FULL\x10\x10\x12\x1e\n" +
+	"\x1aWORLD_RESULT_LEAVE_BLOCKED\x10\x11\x12(\n" +
+	"$WORLD_RESULT_ROOM_OCCUPIED_ELSEWHERE\x10\x12\x12!\n" +
+	"\x1dWORLD_RESULT_ROOM_UNAVAILABLE\x10\x13\x12\x1a\n" +
+	"\x16WORLD_RESULT_SEAT_LOST\x10\x14*j\n" +
+	"\rEconomyAction\x12\x1e\n" +
+	"\x1aECONOMY_ACTION_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16ECONOMY_ACTION_RECRUIT\x10\x01\x12\x1d\n" +
+	"\x19ECONOMY_ACTION_BUILD_FARM\x10\x02*i\n" +
 	"\tTroopType\x12\x1a\n" +
 	"\x16TROOP_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TROOP_TYPE_SPEAR\x10\x01\x12\x12\n" +
@@ -1579,50 +2025,58 @@ func file_proto_world_proto_rawDescGZIP() []byte {
 	return file_proto_world_proto_rawDescData
 }
 
-var file_proto_world_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_proto_world_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_proto_world_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_proto_world_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_proto_world_proto_goTypes = []any{
 	(WorldMessageId)(0),       // 0: slg.world.v1.WorldMessageId
 	(WorldResult)(0),          // 1: slg.world.v1.WorldResult
-	(TroopType)(0),            // 2: slg.world.v1.TroopType
-	(BattlefieldTerrain)(0),   // 3: slg.world.v1.BattlefieldTerrain
-	(*MarchOrder)(nil),        // 4: slg.world.v1.MarchOrder
-	(*WorldRequest)(nil),      // 5: slg.world.v1.WorldRequest
-	(*WorldCommand)(nil),      // 6: slg.world.v1.WorldCommand
-	(*WorldTile)(nil),         // 7: slg.world.v1.WorldTile
-	(*WorldMarch)(nil),        // 8: slg.world.v1.WorldMarch
-	(*WorldBattle)(nil),       // 9: slg.world.v1.WorldBattle
-	(*WorldBattleReport)(nil), // 10: slg.world.v1.WorldBattleReport
-	(*WorldMatch)(nil),        // 11: slg.world.v1.WorldMatch
-	(*WorldSnapshot)(nil),     // 12: slg.world.v1.WorldSnapshot
-	(*WorldReply)(nil),        // 13: slg.world.v1.WorldReply
+	(EconomyAction)(0),        // 2: slg.world.v1.EconomyAction
+	(TroopType)(0),            // 3: slg.world.v1.TroopType
+	(BattlefieldTerrain)(0),   // 4: slg.world.v1.BattlefieldTerrain
+	(*MarchOrder)(nil),        // 5: slg.world.v1.MarchOrder
+	(*WorldRequest)(nil),      // 6: slg.world.v1.WorldRequest
+	(*WorldRoom)(nil),         // 7: slg.world.v1.WorldRoom
+	(*WorldPlayer)(nil),       // 8: slg.world.v1.WorldPlayer
+	(*WorldEconomy)(nil),      // 9: slg.world.v1.WorldEconomy
+	(*WorldCommand)(nil),      // 10: slg.world.v1.WorldCommand
+	(*WorldTile)(nil),         // 11: slg.world.v1.WorldTile
+	(*WorldMarch)(nil),        // 12: slg.world.v1.WorldMarch
+	(*WorldBattle)(nil),       // 13: slg.world.v1.WorldBattle
+	(*WorldBattleReport)(nil), // 14: slg.world.v1.WorldBattleReport
+	(*WorldMatch)(nil),        // 15: slg.world.v1.WorldMatch
+	(*WorldSnapshot)(nil),     // 16: slg.world.v1.WorldSnapshot
+	(*WorldReply)(nil),        // 17: slg.world.v1.WorldReply
 }
 var file_proto_world_proto_depIdxs = []int32{
-	2,  // 0: slg.world.v1.MarchOrder.troop_type:type_name -> slg.world.v1.TroopType
-	4,  // 1: slg.world.v1.WorldRequest.order:type_name -> slg.world.v1.MarchOrder
-	5,  // 2: slg.world.v1.WorldCommand.request:type_name -> slg.world.v1.WorldRequest
-	2,  // 3: slg.world.v1.WorldTile.garrison_type:type_name -> slg.world.v1.TroopType
-	3,  // 4: slg.world.v1.WorldTile.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	2,  // 5: slg.world.v1.WorldMarch.troop_type:type_name -> slg.world.v1.TroopType
-	2,  // 6: slg.world.v1.WorldBattle.attacker_type:type_name -> slg.world.v1.TroopType
-	2,  // 7: slg.world.v1.WorldBattle.defender_type:type_name -> slg.world.v1.TroopType
-	3,  // 8: slg.world.v1.WorldBattle.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	2,  // 9: slg.world.v1.WorldBattleReport.attacker_type:type_name -> slg.world.v1.TroopType
-	2,  // 10: slg.world.v1.WorldBattleReport.defender_type:type_name -> slg.world.v1.TroopType
-	3,  // 11: slg.world.v1.WorldBattleReport.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	7,  // 12: slg.world.v1.WorldSnapshot.tiles:type_name -> slg.world.v1.WorldTile
-	8,  // 13: slg.world.v1.WorldSnapshot.marches:type_name -> slg.world.v1.WorldMarch
-	10, // 14: slg.world.v1.WorldSnapshot.last_battle:type_name -> slg.world.v1.WorldBattleReport
-	9,  // 15: slg.world.v1.WorldSnapshot.battles:type_name -> slg.world.v1.WorldBattle
-	11, // 16: slg.world.v1.WorldSnapshot.match:type_name -> slg.world.v1.WorldMatch
-	1,  // 17: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
-	12, // 18: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
-	10, // 19: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	3,  // 0: slg.world.v1.MarchOrder.troop_type:type_name -> slg.world.v1.TroopType
+	2,  // 1: slg.world.v1.MarchOrder.economy_action:type_name -> slg.world.v1.EconomyAction
+	5,  // 2: slg.world.v1.WorldRequest.order:type_name -> slg.world.v1.MarchOrder
+	6,  // 3: slg.world.v1.WorldCommand.request:type_name -> slg.world.v1.WorldRequest
+	3,  // 4: slg.world.v1.WorldTile.garrison_type:type_name -> slg.world.v1.TroopType
+	4,  // 5: slg.world.v1.WorldTile.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	3,  // 6: slg.world.v1.WorldMarch.troop_type:type_name -> slg.world.v1.TroopType
+	3,  // 7: slg.world.v1.WorldBattle.attacker_type:type_name -> slg.world.v1.TroopType
+	3,  // 8: slg.world.v1.WorldBattle.defender_type:type_name -> slg.world.v1.TroopType
+	4,  // 9: slg.world.v1.WorldBattle.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	3,  // 10: slg.world.v1.WorldBattleReport.attacker_type:type_name -> slg.world.v1.TroopType
+	3,  // 11: slg.world.v1.WorldBattleReport.defender_type:type_name -> slg.world.v1.TroopType
+	4,  // 12: slg.world.v1.WorldBattleReport.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	11, // 13: slg.world.v1.WorldSnapshot.tiles:type_name -> slg.world.v1.WorldTile
+	12, // 14: slg.world.v1.WorldSnapshot.marches:type_name -> slg.world.v1.WorldMarch
+	14, // 15: slg.world.v1.WorldSnapshot.last_battle:type_name -> slg.world.v1.WorldBattleReport
+	13, // 16: slg.world.v1.WorldSnapshot.battles:type_name -> slg.world.v1.WorldBattle
+	15, // 17: slg.world.v1.WorldSnapshot.match:type_name -> slg.world.v1.WorldMatch
+	8,  // 18: slg.world.v1.WorldSnapshot.players:type_name -> slg.world.v1.WorldPlayer
+	1,  // 19: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
+	16, // 20: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
+	14, // 21: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
+	9,  // 22: slg.world.v1.WorldReply.economy:type_name -> slg.world.v1.WorldEconomy
+	7,  // 23: slg.world.v1.WorldReply.rooms:type_name -> slg.world.v1.WorldRoom
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_proto_world_proto_init() }
@@ -1631,15 +2085,15 @@ func file_proto_world_proto_init() {
 		return
 	}
 	file_proto_world_proto_msgTypes[1].OneofWrappers = []any{}
-	file_proto_world_proto_msgTypes[8].OneofWrappers = []any{}
-	file_proto_world_proto_msgTypes[9].OneofWrappers = []any{}
+	file_proto_world_proto_msgTypes[11].OneofWrappers = []any{}
+	file_proto_world_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_world_proto_rawDesc), len(file_proto_world_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   10,
+			NumEnums:      5,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
