@@ -27,7 +27,7 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-// World 持有一张地图的权威状态，只能由 WorldActor 的队列线程调用。
+// World 持有一张地图的权威状态，调用方负责串行推进。
 class World {
 public:
     static constexpr std::size_t maxPlayers = 4;
@@ -46,7 +46,8 @@ public:
         leave_blocked = 17, room_occupied_elsewhere = 18, room_unavailable = 19, seat_lost = 20
     };
 
-    World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom);
+    World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom,
+          bool training = false);
 
     // 行军、经营和再战确认均需要等待写入提交后再回执。
     static bool isMutation(const nlohmann::json& request);
@@ -63,6 +64,8 @@ public:
     void touch(const std::string& account);
     std::uint64_t stateVersion() const { return nextRevision_; }
     const std::string& instance() const { return instance_; }
+    // 训练实例在同一会话内换局时保留前缀，主动离场后再入场取得新的前缀。
+    bool hasTrainingInstance(std::string_view instance) const { return isTraining() && instance.starts_with(trainingInstancePrefix_); }
     bool recordReplenishmentSince(Clock::time_point saved, Clock::time_point now);
 
     // 检查点和事件共用单调的世界时间，回放只应用已计算的变更。
@@ -84,6 +87,7 @@ public:
 private:
     static constexpr std::size_t battleReportLimit = 8;
     enum class OrderMode { instant, rounds, continuous, recruit, buildFarm };
+    enum class TrainingStep { none, expand, recruit, secure };
 
     struct Tile {
         int id, q, r;
@@ -159,6 +163,9 @@ private:
     int alliance(int player) const;
     bool allied(int first, int second) const;
     bool hasOpposition() const;
+    bool isTraining() const { return trainingStep_ != TrainingStep::none; }
+    bool hasEconomy() const { return isTraining() || !teamRoom_.empty(); }
+    void runTrainingOpponent(Clock::time_point now);
     Result placeOrder(int index, const nlohmann::json& order, Clock::time_point now, bool sameInstance);
     Result retreat(int index, const std::string& commandId, const PlacedOrder& order, Clock::time_point now);
     std::uint32_t reservesAt(const Player& player, Clock::time_point now) const;
@@ -169,6 +176,8 @@ private:
     std::uint32_t grainAt(const Player& player, std::uint32_t income, Clock::time_point now) const;
     void settleGrain(int player, Clock::time_point now);
     nlohmann::json economySnapshot(int player, Clock::time_point now) const;
+    std::optional<Result> checkOrderStatus(const Player& player, const std::string& id, const PlacedOrder& order,
+                                           bool sameInstance) const;
     void rememberOrder(Player& player, const std::string& id, const PlacedOrder& order);
     void setTileState(Tile& tile, int owner, std::uint32_t garrison, std::optional<Clock::time_point> now,
                       battle::TroopType type = battle::TroopType::militia);
@@ -203,6 +212,10 @@ private:
     int radius_;
     std::chrono::seconds objectiveHold_;
     std::string teamRoom_;
+    std::string trainingInstancePrefix_;
+    TrainingStep trainingStep_;
+    Clock::time_point nextTrainingAction_{};
+    bool trainingDefenseStarted_ = false;
     int objectiveTile_ = 0;
     std::uint64_t matchNumber_ = 1;
     int objectiveHolder_ = 0;

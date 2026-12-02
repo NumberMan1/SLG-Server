@@ -15,7 +15,7 @@ func TestAllianceRoomEconomyAndJointCombat(t *testing.T) {
 	address, _ := startCPPGameServer(t, "127.0.0.1:0", "SLG_TEAM_ROOMS=2", "SLG_WORLD_IDLE_SECONDS=60", "SLG_WORLD_HOLD_SECONDS=7")
 	world := directWorld(t, address)
 	lobby := world("lobby", &pb.WorldRequest{ListRooms: true})
-	if rooms := lobby.GetRooms(); len(rooms) != 3 || rooms[1].GetId() != "team-1" || rooms[1].GetCapacity() != 4 || lobby.GetSnapshot() != nil {
+	if rooms := lobby.GetRooms(); len(rooms) != 4 || rooms[1].GetId() != "team-1" || rooms[1].GetCapacity() != 4 || lobby.GetSnapshot() != nil {
 		t.Fatalf("invalid lobby: %v", lobby)
 	}
 	const room = "team-1"
@@ -93,6 +93,11 @@ func TestAllianceRoomEconomyAndJointCombat(t *testing.T) {
 	if first.GetSnapshot().GetAvailableTroops() != 100 || replayed.GetSnapshot().GetAvailableTroops() != 100 ||
 		replayed.GetEconomy().GetGrain() < first.GetEconomy().GetGrain() {
 		t.Fatalf("recruitment did not consume grain exactly once: %v / %v", first, replayed)
+	}
+	full := world("west", order("west", "recruit-at-capacity", -2, 0, 0, pb.EconomyAction_ECONOMY_ACTION_RECRUIT, 0))
+	if full.GetResult() != pb.WorldResult_WORLD_RESULT_BARRACKS_FULL || full.GetSnapshot().GetAvailableTroops() != 100 ||
+		full.GetEconomy().GetGrain() < replayed.GetEconomy().GetGrain() {
+		t.Fatalf("recruiting at capacity should leave troops and grain intact: %v", full)
 	}
 	send("east", order("east", "ford", 0, 0, 60, 0, 0))
 	wait(func(reply *pb.WorldReply) bool {
@@ -301,7 +306,7 @@ func TestAllianceLongWorldIDAndRoomLeaseLossWithMySQL(t *testing.T) {
 	if reply := world("solo", frontier); reply.GetResult() != pb.WorldResult_WORLD_RESULT_OK || reply.GetSnapshot().GetYourSeat() != solo.GetYourSeat() {
 		t.Fatalf("team lease loss stopped the healthy frontier room: %v", reply)
 	}
-	if lobby := world("solo", &pb.WorldRequest{ListRooms: true}); len(lobby.GetRooms()) != 2 || lobby.GetRooms()[0].GetUnavailable() || !lobby.GetRooms()[1].GetUnavailable() {
+	if lobby := world("solo", &pb.WorldRequest{ListRooms: true}); len(lobby.GetRooms()) != 3 || lobby.GetRooms()[0].GetUnavailable() || !lobby.GetRooms()[1].GetUnavailable() {
 		t.Fatalf("lobby did not isolate the failed room: %v", lobby)
 	}
 	checkReady()

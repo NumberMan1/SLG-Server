@@ -222,6 +222,58 @@ func (EconomyAction) EnumDescriptor() ([]byte, []int) {
 	return file_proto_world_proto_rawDescGZIP(), []int{2}
 }
 
+type TrainingStep int32
+
+const (
+	TrainingStep_TRAINING_STEP_UNSPECIFIED TrainingStep = 0
+	TrainingStep_TRAINING_STEP_EXPAND      TrainingStep = 1
+	TrainingStep_TRAINING_STEP_RECRUIT     TrainingStep = 2
+	TrainingStep_TRAINING_STEP_SECURE      TrainingStep = 3
+)
+
+// Enum value maps for TrainingStep.
+var (
+	TrainingStep_name = map[int32]string{
+		0: "TRAINING_STEP_UNSPECIFIED",
+		1: "TRAINING_STEP_EXPAND",
+		2: "TRAINING_STEP_RECRUIT",
+		3: "TRAINING_STEP_SECURE",
+	}
+	TrainingStep_value = map[string]int32{
+		"TRAINING_STEP_UNSPECIFIED": 0,
+		"TRAINING_STEP_EXPAND":      1,
+		"TRAINING_STEP_RECRUIT":     2,
+		"TRAINING_STEP_SECURE":      3,
+	}
+)
+
+func (x TrainingStep) Enum() *TrainingStep {
+	p := new(TrainingStep)
+	*p = x
+	return p
+}
+
+func (x TrainingStep) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TrainingStep) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_world_proto_enumTypes[3].Descriptor()
+}
+
+func (TrainingStep) Type() protoreflect.EnumType {
+	return &file_proto_world_proto_enumTypes[3]
+}
+
+func (x TrainingStep) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TrainingStep.Descriptor instead.
+func (TrainingStep) EnumDescriptor() ([]byte, []int) {
+	return file_proto_world_proto_rawDescGZIP(), []int{3}
+}
+
 type TroopType int32
 
 const (
@@ -258,11 +310,11 @@ func (x TroopType) String() string {
 }
 
 func (TroopType) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_world_proto_enumTypes[3].Descriptor()
+	return file_proto_world_proto_enumTypes[4].Descriptor()
 }
 
 func (TroopType) Type() protoreflect.EnumType {
-	return &file_proto_world_proto_enumTypes[3]
+	return &file_proto_world_proto_enumTypes[4]
 }
 
 func (x TroopType) Number() protoreflect.EnumNumber {
@@ -271,7 +323,7 @@ func (x TroopType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TroopType.Descriptor instead.
 func (TroopType) EnumDescriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{3}
+	return file_proto_world_proto_rawDescGZIP(), []int{4}
 }
 
 type BattlefieldTerrain int32
@@ -310,11 +362,11 @@ func (x BattlefieldTerrain) String() string {
 }
 
 func (BattlefieldTerrain) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_world_proto_enumTypes[4].Descriptor()
+	return file_proto_world_proto_enumTypes[5].Descriptor()
 }
 
 func (BattlefieldTerrain) Type() protoreflect.EnumType {
-	return &file_proto_world_proto_enumTypes[4]
+	return &file_proto_world_proto_enumTypes[5]
 }
 
 func (x BattlefieldTerrain) Number() protoreflect.EnumNumber {
@@ -323,7 +375,7 @@ func (x BattlefieldTerrain) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BattlefieldTerrain.Descriptor instead.
 func (BattlefieldTerrain) EnumDescriptor() ([]byte, []int) {
-	return file_proto_world_proto_rawDescGZIP(), []int{4}
+	return file_proto_world_proto_rawDescGZIP(), []int{5}
 }
 
 // 每名玩家的行军指令 ID 在同一世界内唯一，重试时沿用。
@@ -1556,6 +1608,7 @@ type WorldSnapshot struct {
 	Room          string         `protobuf:"bytes,13,opt,name=room,proto3" json:"room,omitempty"`
 	Players       []*WorldPlayer `protobuf:"bytes,14,rep,name=players,proto3" json:"players,omitempty"`
 	YourAlliance  uint32         `protobuf:"varint,15,opt,name=your_alliance,json=yourAlliance,proto3" json:"your_alliance,omitempty"`
+	TrainingStep  TrainingStep   `protobuf:"varint,16,opt,name=training_step,json=trainingStep,proto3,enum=slg.world.v1.TrainingStep" json:"training_step,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1693,6 +1746,13 @@ func (x *WorldSnapshot) GetYourAlliance() uint32 {
 		return x.YourAlliance
 	}
 	return 0
+}
+
+func (x *WorldSnapshot) GetTrainingStep() TrainingStep {
+	if x != nil {
+		return x.TrainingStep
+	}
+	return TrainingStep_TRAINING_STEP_UNSPECIFIED
 }
 
 type WorldReply struct {
@@ -1937,7 +1997,7 @@ const file_proto_world_proto_rawDesc = "" +
 	"\x14both_players_present\x18\b \x01(\bR\x12bothPlayersPresent\x12\x0e\n" +
 	"\x02id\x18\t \x01(\tR\x02id\x12)\n" +
 	"\x10winning_alliance\x18\n" +
-	" \x01(\rR\x0fwinningAlliance\"\x8b\x05\n" +
+	" \x01(\rR\x0fwinningAlliance\"\xcc\x05\n" +
 	"\rWorldSnapshot\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x1f\n" +
@@ -1956,7 +2016,8 @@ const file_proto_world_proto_rawDesc = "" +
 	"\tyour_seat\x18\f \x01(\x04R\byourSeat\x12\x12\n" +
 	"\x04room\x18\r \x01(\tR\x04room\x123\n" +
 	"\aplayers\x18\x0e \x03(\v2\x19.slg.world.v1.WorldPlayerR\aplayers\x12#\n" +
-	"\ryour_alliance\x18\x0f \x01(\rR\fyourAllianceB\x10\n" +
+	"\ryour_alliance\x18\x0f \x01(\rR\fyourAlliance\x12?\n" +
+	"\rtraining_step\x18\x10 \x01(\x0e2\x1a.slg.world.v1.TrainingStepR\ftrainingStepB\x10\n" +
 	"\x0e_tile_revision\"\xce\x03\n" +
 	"\n" +
 	"WorldReply\x121\n" +
@@ -2001,7 +2062,12 @@ const file_proto_world_proto_rawDesc = "" +
 	"\rEconomyAction\x12\x1e\n" +
 	"\x1aECONOMY_ACTION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ECONOMY_ACTION_RECRUIT\x10\x01\x12\x1d\n" +
-	"\x19ECONOMY_ACTION_BUILD_FARM\x10\x02*i\n" +
+	"\x19ECONOMY_ACTION_BUILD_FARM\x10\x02*|\n" +
+	"\fTrainingStep\x12\x1d\n" +
+	"\x19TRAINING_STEP_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14TRAINING_STEP_EXPAND\x10\x01\x12\x19\n" +
+	"\x15TRAINING_STEP_RECRUIT\x10\x02\x12\x18\n" +
+	"\x14TRAINING_STEP_SECURE\x10\x03*i\n" +
 	"\tTroopType\x12\x1a\n" +
 	"\x16TROOP_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TROOP_TYPE_SPEAR\x10\x01\x12\x12\n" +
@@ -2025,58 +2091,60 @@ func file_proto_world_proto_rawDescGZIP() []byte {
 	return file_proto_world_proto_rawDescData
 }
 
-var file_proto_world_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_proto_world_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_proto_world_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_proto_world_proto_goTypes = []any{
 	(WorldMessageId)(0),       // 0: slg.world.v1.WorldMessageId
 	(WorldResult)(0),          // 1: slg.world.v1.WorldResult
 	(EconomyAction)(0),        // 2: slg.world.v1.EconomyAction
-	(TroopType)(0),            // 3: slg.world.v1.TroopType
-	(BattlefieldTerrain)(0),   // 4: slg.world.v1.BattlefieldTerrain
-	(*MarchOrder)(nil),        // 5: slg.world.v1.MarchOrder
-	(*WorldRequest)(nil),      // 6: slg.world.v1.WorldRequest
-	(*WorldRoom)(nil),         // 7: slg.world.v1.WorldRoom
-	(*WorldPlayer)(nil),       // 8: slg.world.v1.WorldPlayer
-	(*WorldEconomy)(nil),      // 9: slg.world.v1.WorldEconomy
-	(*WorldCommand)(nil),      // 10: slg.world.v1.WorldCommand
-	(*WorldTile)(nil),         // 11: slg.world.v1.WorldTile
-	(*WorldMarch)(nil),        // 12: slg.world.v1.WorldMarch
-	(*WorldBattle)(nil),       // 13: slg.world.v1.WorldBattle
-	(*WorldBattleReport)(nil), // 14: slg.world.v1.WorldBattleReport
-	(*WorldMatch)(nil),        // 15: slg.world.v1.WorldMatch
-	(*WorldSnapshot)(nil),     // 16: slg.world.v1.WorldSnapshot
-	(*WorldReply)(nil),        // 17: slg.world.v1.WorldReply
+	(TrainingStep)(0),         // 3: slg.world.v1.TrainingStep
+	(TroopType)(0),            // 4: slg.world.v1.TroopType
+	(BattlefieldTerrain)(0),   // 5: slg.world.v1.BattlefieldTerrain
+	(*MarchOrder)(nil),        // 6: slg.world.v1.MarchOrder
+	(*WorldRequest)(nil),      // 7: slg.world.v1.WorldRequest
+	(*WorldRoom)(nil),         // 8: slg.world.v1.WorldRoom
+	(*WorldPlayer)(nil),       // 9: slg.world.v1.WorldPlayer
+	(*WorldEconomy)(nil),      // 10: slg.world.v1.WorldEconomy
+	(*WorldCommand)(nil),      // 11: slg.world.v1.WorldCommand
+	(*WorldTile)(nil),         // 12: slg.world.v1.WorldTile
+	(*WorldMarch)(nil),        // 13: slg.world.v1.WorldMarch
+	(*WorldBattle)(nil),       // 14: slg.world.v1.WorldBattle
+	(*WorldBattleReport)(nil), // 15: slg.world.v1.WorldBattleReport
+	(*WorldMatch)(nil),        // 16: slg.world.v1.WorldMatch
+	(*WorldSnapshot)(nil),     // 17: slg.world.v1.WorldSnapshot
+	(*WorldReply)(nil),        // 18: slg.world.v1.WorldReply
 }
 var file_proto_world_proto_depIdxs = []int32{
-	3,  // 0: slg.world.v1.MarchOrder.troop_type:type_name -> slg.world.v1.TroopType
+	4,  // 0: slg.world.v1.MarchOrder.troop_type:type_name -> slg.world.v1.TroopType
 	2,  // 1: slg.world.v1.MarchOrder.economy_action:type_name -> slg.world.v1.EconomyAction
-	5,  // 2: slg.world.v1.WorldRequest.order:type_name -> slg.world.v1.MarchOrder
-	6,  // 3: slg.world.v1.WorldCommand.request:type_name -> slg.world.v1.WorldRequest
-	3,  // 4: slg.world.v1.WorldTile.garrison_type:type_name -> slg.world.v1.TroopType
-	4,  // 5: slg.world.v1.WorldTile.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	3,  // 6: slg.world.v1.WorldMarch.troop_type:type_name -> slg.world.v1.TroopType
-	3,  // 7: slg.world.v1.WorldBattle.attacker_type:type_name -> slg.world.v1.TroopType
-	3,  // 8: slg.world.v1.WorldBattle.defender_type:type_name -> slg.world.v1.TroopType
-	4,  // 9: slg.world.v1.WorldBattle.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	3,  // 10: slg.world.v1.WorldBattleReport.attacker_type:type_name -> slg.world.v1.TroopType
-	3,  // 11: slg.world.v1.WorldBattleReport.defender_type:type_name -> slg.world.v1.TroopType
-	4,  // 12: slg.world.v1.WorldBattleReport.terrain:type_name -> slg.world.v1.BattlefieldTerrain
-	11, // 13: slg.world.v1.WorldSnapshot.tiles:type_name -> slg.world.v1.WorldTile
-	12, // 14: slg.world.v1.WorldSnapshot.marches:type_name -> slg.world.v1.WorldMarch
-	14, // 15: slg.world.v1.WorldSnapshot.last_battle:type_name -> slg.world.v1.WorldBattleReport
-	13, // 16: slg.world.v1.WorldSnapshot.battles:type_name -> slg.world.v1.WorldBattle
-	15, // 17: slg.world.v1.WorldSnapshot.match:type_name -> slg.world.v1.WorldMatch
-	8,  // 18: slg.world.v1.WorldSnapshot.players:type_name -> slg.world.v1.WorldPlayer
-	1,  // 19: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
-	16, // 20: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
-	14, // 21: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
-	9,  // 22: slg.world.v1.WorldReply.economy:type_name -> slg.world.v1.WorldEconomy
-	7,  // 23: slg.world.v1.WorldReply.rooms:type_name -> slg.world.v1.WorldRoom
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	6,  // 2: slg.world.v1.WorldRequest.order:type_name -> slg.world.v1.MarchOrder
+	7,  // 3: slg.world.v1.WorldCommand.request:type_name -> slg.world.v1.WorldRequest
+	4,  // 4: slg.world.v1.WorldTile.garrison_type:type_name -> slg.world.v1.TroopType
+	5,  // 5: slg.world.v1.WorldTile.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	4,  // 6: slg.world.v1.WorldMarch.troop_type:type_name -> slg.world.v1.TroopType
+	4,  // 7: slg.world.v1.WorldBattle.attacker_type:type_name -> slg.world.v1.TroopType
+	4,  // 8: slg.world.v1.WorldBattle.defender_type:type_name -> slg.world.v1.TroopType
+	5,  // 9: slg.world.v1.WorldBattle.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	4,  // 10: slg.world.v1.WorldBattleReport.attacker_type:type_name -> slg.world.v1.TroopType
+	4,  // 11: slg.world.v1.WorldBattleReport.defender_type:type_name -> slg.world.v1.TroopType
+	5,  // 12: slg.world.v1.WorldBattleReport.terrain:type_name -> slg.world.v1.BattlefieldTerrain
+	12, // 13: slg.world.v1.WorldSnapshot.tiles:type_name -> slg.world.v1.WorldTile
+	13, // 14: slg.world.v1.WorldSnapshot.marches:type_name -> slg.world.v1.WorldMarch
+	15, // 15: slg.world.v1.WorldSnapshot.last_battle:type_name -> slg.world.v1.WorldBattleReport
+	14, // 16: slg.world.v1.WorldSnapshot.battles:type_name -> slg.world.v1.WorldBattle
+	16, // 17: slg.world.v1.WorldSnapshot.match:type_name -> slg.world.v1.WorldMatch
+	9,  // 18: slg.world.v1.WorldSnapshot.players:type_name -> slg.world.v1.WorldPlayer
+	3,  // 19: slg.world.v1.WorldSnapshot.training_step:type_name -> slg.world.v1.TrainingStep
+	1,  // 20: slg.world.v1.WorldReply.result:type_name -> slg.world.v1.WorldResult
+	17, // 21: slg.world.v1.WorldReply.snapshot:type_name -> slg.world.v1.WorldSnapshot
+	15, // 22: slg.world.v1.WorldReply.battle_reports:type_name -> slg.world.v1.WorldBattleReport
+	10, // 23: slg.world.v1.WorldReply.economy:type_name -> slg.world.v1.WorldEconomy
+	8,  // 24: slg.world.v1.WorldReply.rooms:type_name -> slg.world.v1.WorldRoom
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_proto_world_proto_init() }
@@ -2092,7 +2160,7 @@ func file_proto_world_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_world_proto_rawDesc), len(file_proto_world_proto_rawDesc)),
-			NumEnums:      5,
+			NumEnums:      6,
 			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,

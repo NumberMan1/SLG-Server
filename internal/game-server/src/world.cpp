@@ -75,13 +75,19 @@ battle::Terrain World::Tile::terrain() const {
     return battle::Terrain::plains;
 }
 
-World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom)
+World::World(std::chrono::seconds seatIdleTimeout, int radius, std::chrono::seconds objectiveHold, std::string teamRoom, bool training)
     : instance_(instanceId()), matchId_(instance_), syncRevisionOffset_(syncRevisionOffset(instance_)), seatIdleTimeout_(seatIdleTimeout),
       radius_(radius), objectiveHold_(objectiveHold), teamRoom_(std::move(teamRoom)),
+      trainingInstancePrefix_(training ? instance_ + ':' : std::string{}),
+      trainingStep_(training ? TrainingStep::expand : TrainingStep::none),
       rematchReady_(teamRoom_.empty() ? 2 : maxPlayers), players_(rematchReady_.size()) {
     if (radius < 2 || radius > 7) throw std::invalid_argument("SLG_WORLD_RADIUS must be between 2 and 7");
     if (objectiveHold_ <= std::chrono::seconds::zero() || objectiveHold_ > std::chrono::hours(24)) {
         throw std::invalid_argument("SLG_WORLD_HOLD_SECONDS must be between 1 and 86400");
+    }
+    if (training) {
+        instance_ = trainingInstancePrefix_ + std::to_string(matchNumber_);
+        matchId_ = instance_;
     }
     // 保留原始 19 个地块的 ID，扩图时逐环追加，已有行军、战斗和存档仍使用原 ID。
     for (int ring = 2; ring <= radius; ++ring) {
@@ -121,6 +127,7 @@ World::Result World::update(const std::string& account, const Json& request, boo
     if (leave != request.end()) {
         const auto seat = knownRevision(*leave);
         if (seat == 0 || order != request.end() || rematch != request.end()) return Result::invalid_order;
+        if (isTraining()) return sameInstance && players_[0].seat == seat ? Result::ok : Result::seat_lost;
         return leaveRoom(index, seat, now);
     }
     if (index < 0) {
@@ -128,8 +135,9 @@ World::Result World::update(const std::string& account, const Json& request, boo
         // 结算名单由原参战席位决定。读请求不得把旁观者加入已经判定胜负的对局。
         if (winner_ != 0) return Result::match_finished;
         if (!mayJoin) return Result::world_changed;
-        index = join(account, now, requestedAlliance);
+        index = join(account, now, isTraining() ? 1 : requestedAlliance);
         if (index < 0) return requestedAlliance != 0 && hasOpenSeat() ? Result::alliance_full : Result::full;
+        if (isTraining()) join(account + "/opponent", now, 2);
     }
     players_[index].lastSeen = now;
 
@@ -167,7 +175,7 @@ Json World::reply(int index, Result result, const Json& request, Clock::time_poi
     Json reply{{"result", static_cast<int>(result)}, {"server_time_ms", unixMs}};
     if (result == Result::ok && request.contains("leave_seat")) reply["left_room"] = true;
     if (index >= 0) {
-        if (!teamRoom_.empty()) reply["economy"] = economySnapshot(index + 1, now);
+        if (hasEconomy()) reply["economy"] = economySnapshot(index + 1, now);
         const bool sameInstance = request.contains("known_instance") && request["known_instance"] == instance_;
         const auto battleCursor = request.find("known_battle_id");
         const auto reportCursor = request.find("known_report_id");
@@ -301,12 +309,7 @@ World::Result World::placeOrder(int index, const Json& order, Clock::time_point 
                              static_cast<battle::TroopType>(kind)};
 
     auto& player = players_[index];
-    // 其他席位回收会更换世界实例。原席位可以确认相同的已提交指令，旧实例不能执行新指令。
-    if (const auto prior = player.orders->find(id); prior != player.orders->end()) {
-        return prior->second == placed ? Result::ok : rejected;
-    }
-    if (!sameInstance) return Result::world_changed;
-    if (winner_ != 0) return Result::match_finished;
+    if (const auto result = checkOrderStatus(player, id, placed, sameInstance)) return *result;
     if (withdrawing != 0) return retreat(index, id, placed, now);
     if (player.marching) {
         return Result::already_marching;
@@ -385,6 +388,18 @@ SavedOrder World::savedOrder(std::uint64_t seat, const std::string& id, const Pl
             static_cast<std::uint32_t>(order.troopType)};
 }
 
+std::optional<World::Result> World::checkOrderStatus(const Player& player, const std::string& id,
+                                                    const PlacedOrder& order, bool sameInstance) const {
+    // 实例变更或对局结束后，原席位仍可确认已提交的相同指令。
+    if (const auto prior = player.orders->find(id); prior != player.orders->end()) {
+        if (prior->second == order) return Result::ok;
+        return sameInstance ? Result::invalid_order : Result::world_changed;
+    }
+    if (!sameInstance) return Result::world_changed;
+    if (winner_ != 0) return Result::match_finished;
+    return std::nullopt;
+}
+
 void World::rememberOrder(Player& player, const std::string& id, const PlacedOrder& order) {
     player.orders->emplace(id, order);
     newOrder_ = savedOrder(player.seat, id, order);
@@ -395,23 +410,20 @@ World::Result World::economyOrder(int index, const Json& order, Clock::time_poin
     const auto action = order.value("economy_action", 0u);
     const auto id = order.value("command_id", std::string{});
     const auto target = order.value("target_tile_id", 0u);
-    if (teamRoom_.empty() || id.empty() || id.size() > 64 || target == 0 || target > tiles_.size() ||
+    if (!hasEconomy() || id.empty() || id.size() > 64 || target == 0 || target > tiles_.size() ||
         (action != 1 && action != 2) || order.contains("troops") || order.contains("troop_type") ||
         order.contains("round_battle") || order.contains("continuous_battle") ||
         order.contains("reinforce_battle_id") || order.contains("retreat_battle_id")) return rejected;
     const bool recruit = action == 1;
     const PlacedOrder placed{static_cast<int>(target), 0, recruit ? OrderMode::recruit : OrderMode::buildFarm, 0, 0};
     auto& player = players_[index];
-    if (const auto prior = player.orders->find(id); prior != player.orders->end()) {
-        return prior->second == placed ? Result::ok : rejected;
-    }
-    if (!sameInstance) return Result::world_changed;
-    if (winner_ != 0) return Result::match_finished;
+    if (const auto result = checkOrderStatus(player, id, placed, sameInstance)) return *result;
+    if (recruit && index == 0 && trainingStep_ == TrainingStep::expand) return Result::invalid_order;
     auto& tile = tiles_[target - 1];
     if (tile.owner != index + 1 || (recruit ? tile.home != index + 1 : tile.home != 0 || tile.farm)) {
         return Result::invalid_target;
     }
-    if (recruit && player.reserves + recruitTroops > battle::maximumTroops) return Result::barracks_full;
+    if (recruit && player.reserves >= battle::maximumTroops) return Result::barracks_full;
     if (!recruit && (std::ranges::any_of(engagements_, [target](const auto& entry) { return entry.second.task.target == target; }) ||
         std::ranges::any_of(players_, [target](const Player& side) { return side.marching && side.marching->target == target; }))) {
         return Result::reserved;
@@ -422,7 +434,13 @@ World::Result World::economyOrder(int index, const Json& order, Clock::time_poin
     if (balance < price) return Result::insufficient_grain;
     player.grain = balance - price;
     player.grainSince = logicalTime(now);
-    if (recruit) player.reserves += recruitTroops;
+    if (recruit) {
+        player.reserves += std::min(recruitTroops, battle::maximumTroops - player.reserves);
+        if (index == 0 && trainingStep_ == TrainingStep::recruit) {
+            trainingStep_ = TrainingStep::secure;
+            nextTrainingAction_ = now + std::chrono::seconds(2);
+        }
+    }
     else {
         tile.farm = true;
         changedTiles_.insert(tile.id);
@@ -448,7 +466,7 @@ std::uint32_t World::grainAt(const Player& state, std::uint32_t income, Clock::t
 }
 
 void World::settleGrain(int player, Clock::time_point now) {
-    if (teamRoom_.empty() || player == 0 || players_[player - 1].account.empty()) return;
+    if (!hasEconomy() || player == 0 || players_[player - 1].account.empty()) return;
     auto& state = players_[player - 1];
     state.grain = grainAt(state, grainIncome(player), now);
     state.grainSince = logicalTime(now);
@@ -492,14 +510,14 @@ std::vector<std::string> World::occupants() const {
 }
 
 std::uint32_t World::reservesAt(const Player& player, Clock::time_point now) const {
-    if (!teamRoom_.empty() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return player.reserves;
+    if (hasEconomy() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return player.reserves;
     const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - player.lastReinforcement).count();
     const auto added = std::min<std::int64_t>(battle::maximumTroops - player.reserves, elapsed * reinforcementsPerSecond);
     return player.reserves + static_cast<std::uint32_t>(added);
 }
 
 void World::settleReserves(Player& player, Clock::time_point now) const {
-    if (!teamRoom_.empty() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return;
+    if (hasEconomy() || player.reserves >= battle::maximumTroops || now <= player.lastReinforcement) return;
     player.reserves = reservesAt(player, now);
     player.lastReinforcement += std::chrono::duration_cast<std::chrono::seconds>(now - player.lastReinforcement);
 }
@@ -564,6 +582,7 @@ World::Result World::leaveRoom(int index, std::uint64_t seat, Clock::time_point 
 }
 
 bool World::expireSeats(Clock::time_point now) {
+    if (isTraining()) return false;
     const auto fighting = fightingSeats();
     bool recycled = false;
     for (int index = 0; index < static_cast<int>(players_.size()); ++index) {
@@ -620,20 +639,15 @@ void World::advance(Clock::time_point now) {
                     joined += active->troops;
                 }
             }
-            active.reset();
-            revision_ = nextRevision_++;
         } else if (target.owner == 0) {
             // 先抵达的部队占领中立地，后到的部队读取更新后的归属和驻军。
             setTileState(target, index + 1, active->troops, now, active->troopType);
-            active.reset();
-            revision_ = nextRevision_++;
+            if (index == 0 && trainingStep_ == TrainingStep::expand) trainingStep_ = TrainingStep::recruit;
         } else if (allied(target.owner, index + 1) || std::ranges::any_of(engagements_, [&target](const auto& entry) {
             return entry.second.task.target == target.id;
         })) {
             // 抢同一中立地时，后到盟友与并发开战后抵达的部队原队返回。
             returnTroops(player, active->troops, now);
-            active.reset();
-            revision_ = nextRevision_++;
         } else {
             // 在到达时冻结首回合兵力，支持旧客户端保留原有的一次结算。
             std::random_device random;
@@ -650,11 +664,15 @@ void World::advance(Clock::time_point now) {
                 active->arrives + (continuous ? combatInterval : rounds ? roundDuration : std::chrono::seconds(0)),
                 seed, active->troops, target.garrison});
             // 抵达白石渡即中断占领计时。即便使用一次结算的旧客户端，也要在战斗结束后重新计时。
-            if (target.id == objectiveTile_) objectiveHolder_ = 0;
+            if (target.id == objectiveTile_) {
+                objectiveHolder_ = 0;
+                // 对手行军途中可能易主，训练防守从实际开战起计算。
+                if (isTraining() && index == 1 && target.owner == 1) trainingDefenseStarted_ = true;
+            }
             changedBattles_.insert(id);
-            active.reset();
-            revision_ = nextRevision_++;
         }
+        active.reset();
+        revision_ = nextRevision_++;
     }
 }
 
@@ -674,12 +692,16 @@ void World::step(Clock::time_point now) {
         }
         for (const auto& [_, engagement] : engagements_) next = std::min(next, engagement.roundEnds);
         if (objectiveHolder_ != 0) next = std::min(next, holdEnds_);
+        if (trainingStep_ == TrainingStep::secure) next = std::min(next, nextTrainingAction_);
         expireSeats(next);
         // 同一时刻先接收行军，再结算交锋，否则晚到的援军可能参与先前已经到期的战损。
         advance(next);
         settleDueBattles(next);
         updateObjective(next);
-        if (next == now || winner_ != 0) return;
+        if (winner_ != 0) return;
+        // 重连时按原定时点补算对手出兵，和行军、交锋及占领倒计时使用同一个时钟。
+        runTrainingOpponent(next);
+        if (next == now) return;
     }
 }
 
@@ -772,6 +794,7 @@ void World::finishBattle(const Engagement& engagement, const battle::Result& res
 }
 
 void World::updateObjective(Clock::time_point now) {
+    if (isTraining() && trainingStep_ != TrainingStep::secure) return;
     const bool contested = std::ranges::any_of(engagements_, [this](const auto& entry) {
         return entry.second.task.target == objectiveTile_;
     });
@@ -799,6 +822,10 @@ void World::updateObjective(Clock::time_point now) {
 
 World::Result World::confirmRematch(int index, Clock::time_point now) {
     if (winner_ == 0) return Result::invalid_order;
+    if (isTraining()) {
+        startNextMatch(now);
+        return Result::ok;
+    }
     if (rematchReady_[index]) return Result::ok;
     rematchReady_[index] = true;
     revision_ = nextRevision_++;
@@ -816,12 +843,12 @@ void World::startNextMatch(Clock::time_point now) {
     ++matchNumber_;
     winner_ = objectiveHolder_ = 0;
     std::fill(rematchReady_.begin(), rematchReady_.end(), false);
-    instance_ = instanceId();
+    instance_ = isTraining() ? trainingInstancePrefix_ + std::to_string(matchNumber_) : instanceId();
     matchId_ = instance_;
     // 新局的席位版本与指令记录一起轮换，旧局回执不会被误用到新局。
     for (auto& player : players_) {
         auto account = std::move(player.account);
-        const bool keep = !account.empty() && now - player.lastSeen < seatIdleTimeout_;
+        const bool keep = !account.empty() && (isTraining() || now - player.lastSeen < seatIdleTimeout_);
         player = Player{};
         if (!keep) continue;
         player.account = std::move(account);
@@ -837,6 +864,10 @@ void World::startNextMatch(Clock::time_point now) {
         setTileState(tile, owner, 0, std::nullopt);
     }
     battleReports_.clear();
+    if (isTraining()) {
+        trainingStep_ = TrainingStep::expand;
+        trainingDefenseStarted_ = false;
+    }
     revision_ = nextRevision_++;
 }
 
@@ -856,6 +887,10 @@ Json World::snapshot(int index, std::uint64_t revision, std::uint32_t reserves, 
                      bool includeTiles) const {
     Json data{{"instance", instance_}, {"revision", revision}, {"your_player", index + 1}, {"your_seat", players_[index].seat},
               {"available_troops", reserves}, {"troop_capacity", battle::maximumTroops}, {"match", matchSnapshot(now, unixMs)}};
+    if (isTraining()) {
+        data["room"] = "training";
+        data["training_step"] = static_cast<int>(trainingStep_);
+    }
     if (!teamRoom_.empty()) {
         data["room"] = teamRoom_;
         data["your_alliance"] = alliance(index + 1);

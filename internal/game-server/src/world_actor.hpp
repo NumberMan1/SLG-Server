@@ -82,7 +82,6 @@ private:
     std::atomic<bool> ready_{true};
     mutable std::atomic<Clock::time_point> leaseUntil_{};
     std::atomic<std::shared_ptr<const std::vector<std::string>>> occupants_;
-    bool fenced_ = false;
     orbit::SerialQueue queue_;
     orbit::SerialQueue writer_;
     orbit::SerialQueue checkpointer_;

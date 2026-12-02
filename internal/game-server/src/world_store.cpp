@@ -218,22 +218,12 @@ WorldStore::WorldStore(Config config, std::string world, std::string_view pool, 
     : config_(std::move(config)), world_(std::move(world)), key_(binaryLiteral(world_)), poolKey_(binaryLiteral(pool)),
       roomKey_(binaryLiteral(room.empty() ? "frontier" : room)) {}
 
-std::unique_ptr<WorldStore> WorldStore::fromEnvironment(std::string_view room) {
-    auto dsn = setting("SLG_GAME_MYSQL_DSN");
-    if (dsn.empty()) dsn = setting("SLG_MYSQL_DSN");
-    auto world = setting("SLG_WORLD_ID");
-    if (dsn.empty() && world.empty()) return nullptr;
-    if (world.empty()) world = "frontier";
-    if (world.size() > 64) throw std::invalid_argument("SLG_WORLD_ID exceeds 64 bytes");
-    auto worldKey = std::string(world);
-
-    // 沿用登录服务的 TCP DSN 格式，游戏服允许单独覆盖凭据或调试地址。
+WorldStore::Config WorldStore::Config::parse(std::string_view dsn, std::string_view address) {
     const auto transport = dsn.rfind("@tcp(");
     const auto close = transport == dsn.npos ? dsn.npos : dsn.find(")/", transport + 5);
     if (close == dsn.npos || transport == 0) {
         throw std::invalid_argument("game MySQL DSN must use user[:password]@tcp(host:port)/database");
     }
-    auto address = setting("SLG_MYSQL_ADDRESS");
     if (address.empty()) address = dsn.substr(transport + 5, close - transport - 5);
     auto endpointText = std::string(address);
     if (endpointText.empty()) endpointText = "127.0.0.1";
@@ -241,30 +231,57 @@ std::unique_ptr<WorldStore> WorldStore::fromEnvironment(std::string_view room) {
     const auto endpoint = orbit::parse_tcp_endpoint(endpointText, orbit::TcpEndpointUse::connect);
     const auto credentials = dsn.substr(0, transport);
     const auto colon = credentials.find(':');
-    auto databaseAndOptions = dsn.substr(close + 2);
+    const auto databaseAndOptions = dsn.substr(close + 2);
     const auto question = databaseAndOptions.find('?');
     const auto database = databaseAndOptions.substr(0, question);
     if (database.empty() || colon == 0) throw std::invalid_argument("game MySQL DSN requires a user and database");
     Config config{endpoint.host, std::string(credentials.substr(0, colon)),
                   colon == credentials.npos ? "" : std::string(credentials.substr(colon + 1)),
                   databaseName(database), static_cast<unsigned>(endpoint.port), false};
-    if (question != databaseAndOptions.npos) {
-        auto options = databaseAndOptions.substr(question + 1);
-        while (!options.empty()) {
-            const auto ampersand = options.find('&');
-            const auto option = options.substr(0, ampersand);
-            if (option == "tls=true") config.tls = true;
-            else if (option == "tls=false") config.tls = false;
-            else if (option.starts_with("timeout=")) config.connectTimeout = timeoutSeconds(option.substr(8));
-            else if (option.starts_with("readTimeout=")) config.readTimeout = timeoutSeconds(option.substr(12));
-            else if (option.starts_with("writeTimeout=")) config.writeTimeout = timeoutSeconds(option.substr(13));
-            else if (!option.starts_with("parseTime=") && !option.starts_with("loc=") && option != "charset=utf8mb4") {
-                throw std::invalid_argument("unsupported game MySQL DSN option, use SLG_GAME_MYSQL_DSN to override");
-            }
-            if (ampersand == options.npos) break;
-            options.remove_prefix(ampersand + 1);
+    if (question == databaseAndOptions.npos) return config;
+
+    // 三种超时使用同一套时长解析。日期选项只由 Go 使用，字符集由连接统一设置。
+    constexpr std::array timeouts{
+        std::pair{std::string_view("timeout"), &Config::connectTimeout},
+        std::pair{std::string_view("readTimeout"), &Config::readTimeout},
+        std::pair{std::string_view("writeTimeout"), &Config::writeTimeout},
+    };
+    constexpr auto unsupported = "unsupported game MySQL DSN option, use SLG_GAME_MYSQL_DSN to override";
+    auto options = databaseAndOptions.substr(question + 1);
+    while (!options.empty()) {
+        const auto separator = options.find('&');
+        const auto option = options.substr(0, separator);
+        options = separator == options.npos ? std::string_view{} : options.substr(separator + 1);
+        const auto equals = option.find('=');
+        if (equals == option.npos) throw std::invalid_argument(unsupported);
+        const auto name = option.substr(0, equals);
+        const auto value = option.substr(equals + 1);
+
+        const auto timeout = std::ranges::find_if(timeouts, [name](const auto& field) { return field.first == name; });
+        if (timeout != timeouts.end()) {
+            config.*(timeout->second) = timeoutSeconds(value);
+            continue;
         }
+        if (name == "tls" && (value == "true" || value == "false")) {
+            config.tls = value == "true";
+            continue;
+        }
+        if (name == "parseTime" || name == "loc" || (name == "charset" && value == "utf8mb4")) continue;
+        throw std::invalid_argument(unsupported);
     }
+    return config;
+}
+
+std::unique_ptr<WorldStore> WorldStore::fromEnvironment(std::string_view room) {
+    auto dsn = setting("SLG_GAME_MYSQL_DSN");
+    if (dsn.empty()) dsn = setting("SLG_MYSQL_DSN");
+    auto world = setting("SLG_WORLD_ID");
+    if (dsn.empty() && world.empty()) return nullptr;
+    if (world.empty()) world = "frontier";
+    if (world.size() > 64) throw std::invalid_argument("SLG_WORLD_ID exceeds 64 bytes");
+
+    auto config = Config::parse(dsn, setting("SLG_MYSQL_ADDRESS"));
+    auto worldKey = std::string(world);
     if (!room.empty()) {
         // 联盟房始终使用 NUL 命名空间，任意合法双人世界 ID 都无法占用该键。
         const auto name = worldKey + ':' + std::string(room);

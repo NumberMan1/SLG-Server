@@ -13,7 +13,7 @@ find_library(SLG_MARIADB_LIBRARY NAMES mariadb libmariadb HINTS ENV SLG_MARIADB_
 
 include(CTest)
 add_subdirectory(../battle "${CMAKE_CURRENT_BINARY_DIR}/battle")
-add_executable(game-server src/main.cpp src/world.cpp src/world_actor.cpp src/world_snapshot.cpp src/world_store.cpp)
+add_executable(game-server src/main.cpp src/training.cpp src/world.cpp src/world_actor.cpp src/world_snapshot.cpp src/world_store.cpp)
 set_target_properties(game-server PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON

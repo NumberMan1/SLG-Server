@@ -179,7 +179,7 @@ func TestWorldRecoversCombatAndDeduplicatesCommandsWithMySQL(t *testing.T) {
 	if strings.Contains(dsn[strings.LastIndex(dsn, ")/")+1:], "?") {
 		separator = "&"
 	}
-	dsn += separator + "timeout=2s&readTimeout=2s&writeTimeout=2s"
+	dsn += separator + "timeout=2s&readTimeout=2s&writeTimeout=2s&parseTime=true&loc=UTC&charset=utf8mb4"
 	start := func() (string, func(string, *pb.WorldRequest) *pb.WorldReply, func()) {
 		t.Helper()
 		address, stop := startCPPGameServer(t, "127.0.0.1:0", "SLG_GAME_MYSQL_DSN="+dsn, "SLG_WORLD_ID="+worldID,

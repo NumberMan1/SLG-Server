@@ -153,7 +153,7 @@ void WorldActor::receive(const std::shared_ptr<Request>& request) {
         return;
     }
     // 已失去写入权的进程不能再把自己的已提交状态作为当前地图返回。
-    if (fenced_ || !hasLease()) {
+    if (!hasLease()) {
         request->reply.set_value(std::nullopt);
         return;
     }
@@ -186,13 +186,13 @@ void WorldActor::advance() {
         world_.clearChanges();
         return;
     }
-    if (fenced_ || !hasLease()) {
+    if (!hasLease()) {
         for (const auto& request : waiting_) request->reply.set_value(std::nullopt);
         waiting_.clear();
         return;
     }
     const bool committed = !pending_ || finishWrite();
-    if (fenced_ || !hasLease()) return;
+    if (!hasLease()) return;
     maybeCheckpoint();
     if (eventCleanup_.completed < coveredEvents_) {
         maybeClean(eventCleanup_, coveredEvents_, "event", [this](auto through) { return store_->pruneEvents(through); });
@@ -282,7 +282,6 @@ bool WorldActor::finishWrite() {
         }
         if (!result.committed) {
             // 存档被其他进程推进时停止本进程的写入，旧版本不能覆盖新世界。
-            fenced_ = true;
             ready_ = false;
             leaseUntil_ = Clock::time_point{};
             std::cerr << "world writer lease or event stream revision was lost\n";

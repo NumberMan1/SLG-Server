@@ -41,6 +41,13 @@ enum EconomyAction {
   ECONOMY_ACTION_BUILD_FARM = 2;
 }
 
+enum TrainingStep {
+  TRAINING_STEP_UNSPECIFIED = 0;
+  TRAINING_STEP_EXPAND = 1;
+  TRAINING_STEP_RECRUIT = 2;
+  TRAINING_STEP_SECURE = 3;
+}
+
 enum TroopType {
   TROOP_TYPE_UNSPECIFIED = 0;
   TROOP_TYPE_SPEAR = 1;
@@ -221,6 +228,7 @@ message WorldSnapshot {
   string room = 13;
   repeated WorldPlayer players = 14;
   uint32 your_alliance = 15;
+  TrainingStep training_step = 16;
 }
 
 message WorldReply {

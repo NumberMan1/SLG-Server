@@ -36,7 +36,8 @@ func TestGatewayReadinessChecksLoginDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(client.CloseIdleConnections)
+	// 先关闭探活客户端的空闲连接，再由测试清理停止两个 HTTP 服务。
+	defer client.CloseIdleConnections()
 	gatewayURL, _ := testkit.StartHTTP(t, httpserver.WithReadiness(http.NotFoundHandler(), func(ctx context.Context) error {
 		return gateway.CheckLoginReady(ctx, []string{loginURL}, client)
 	}))
@@ -141,7 +142,7 @@ func TestGatewayDiscoversServicesWithEtcd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(client.CloseIdleConnections)
+	defer client.CloseIdleConnections()
 	gameHandler := gateway.NewHandler(gateway.DiscoveredServices(store, servicediscovery.GameServer), client)
 	loginAddresses := gateway.DiscoveredServices(store, servicediscovery.LoginServer)
 	listener := testTCPAddress{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 19090}}

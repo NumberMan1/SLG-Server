@@ -16,6 +16,7 @@
 
 #include "address.hpp"
 #include "httplib.h"
+#include "training.hpp"
 #include "world_actor.hpp"
 
 namespace {
@@ -85,7 +86,8 @@ orbit::RequestReply reply(std::string payload) {
     return {worldReplyId, {payload.begin(), payload.end()}};
 }
 
-orbit::RequestReply handleWorld(const Rooms& rooms, RoomEntries& entries, MutationSlots& slots, const orbit::rpc::Frame& frame) {
+orbit::RequestReply handleWorld(const Rooms& rooms, RoomEntries& entries, slg::TrainingRooms& training,
+                               MutationSlots& slots, const orbit::rpc::Frame& frame) {
     constexpr auto unavailable = R"({"result":7})";
     const auto body = nlohmann::json::parse(frame.payload.begin(), frame.payload.end(), nullptr, false);
     if (!body.is_object() || !body.contains("account") || !body["account"].is_string() ||
@@ -103,9 +105,12 @@ orbit::RequestReply handleWorld(const Rooms& rooms, RoomEntries& entries, Mutati
             list.push_back({{"id", id}, {"capacity", id == "frontier" ? 2 : slg::World::maxPlayers},
                             {"unavailable", !available(world)}});
         }
+        list.push_back({{"id", slg::TrainingRooms::id}, {"capacity", 1}, {"unavailable", !training.available(account)}});
         return reply(nlohmann::json{{"rooms", std::move(list)}}.dump());
     }
-    const auto room = rooms.find(request.value("room", std::string("frontier")));
+    const auto roomName = request.value("room", std::string("frontier"));
+    if (roomName == slg::TrainingRooms::id) return reply(training.update(account, request).dump());
+    const auto room = rooms.find(roomName);
     const auto reject = [](slg::World::Result result) {
         return reply(nlohmann::json{{"result", static_cast<int>(result)}}.dump());
     };
@@ -156,6 +161,7 @@ int main() {
         const auto radius = positiveFromEnv("SLG_WORLD_RADIUS", 2);
         const auto hold = std::chrono::seconds(positiveFromEnv("SLG_WORLD_HOLD_SECONDS", 30));
         RoomEntries entries;
+        slg::TrainingRooms training;
         Rooms rooms;
         const auto addRoom = [&](const std::string& id, const std::string& teamRoom) {
             auto& actor = rooms[id];
@@ -178,7 +184,7 @@ int main() {
         MutationSlots mutationSlots(maxWorldPending / 2);
         orbit::RequestServer requests(rpc.host, rpc.port, {
             {worldRequestId, [&](std::stop_token, const orbit::rpc::Frame& frame) {
-                return handleWorld(rooms, entries, mutationSlots, frame);
+                return handleWorld(rooms, entries, training, mutationSlots, frame);
             }},
             {worldProbeId, [&](std::stop_token, const orbit::rpc::Frame&) {
                 const bool ready = std::ranges::any_of(rooms, [](const auto& room) { return room.second && room.second->ready(); });

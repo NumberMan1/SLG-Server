@@ -55,6 +55,7 @@ public:
 
 private:
     struct Config {
+        static Config parse(std::string_view dsn, std::string_view address);
         std::string host, user, password, schema;
         unsigned port;
         bool tls;
